@@ -1,0 +1,6 @@
+# Optional extras for richer file handling (see README "Optional dependencies").
+pillow>=11.0
+pypdfium2>=4.30
+python-docx>=1.1
+opencv-python>=4.10
+pypdf>=5.0

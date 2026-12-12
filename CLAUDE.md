@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**CLAIR (AI CLI Tools)** is a unified command-line gateway for interacting with multiple AI/LLM backends (Ollama, OpenAI, Hugging Face, xAI/Grok, Google Gemini). It enables users to send prompts with attachments (text files, images, videos, PDFs, DOCX documents) to different AI models with intelligent content processing and format handling.
+**CLAIR (AI CLI Tools)** is a unified command-line gateway for interacting with multiple AI/LLM backends (Ollama, OpenAI, Hugging Face, xAI/Grok, Google Gemini, Anthropic Claude). It enables users to send prompts with attachments (text files, images, videos, PDFs, DOCX documents) to different AI models with intelligent content processing and format handling.
 
-The entire application is contained in a single **1594-line `clair.py` file** organized into logical sections for maintainability.
+The entire application is contained in a single **~1761-line `clair.py` file** organized into logical sections for maintainability.
 
 ## Common Commands
 
@@ -22,7 +22,7 @@ pip install --upgrade pip
 pip install -r requirements.txt
 
 # Install optional dependencies for document/video processing
-pip install pillow pypdfium2 python-docx opencv-python PyPDF2
+pip install -r requirements-optional.txt
 ```
 
 ### Running the Application
@@ -41,8 +41,9 @@ python3 clair.py -p "Review all files" -d path/to/directory -o output_dir
 python3 clair.py -p "Summarize" --url https://example.com -b gemini
 
 # List available models for a backend
-python3 clair.py --openai-models
-python3 clair.py --ollama-models
+python3 clair.py --list-models openai
+python3 clair.py --list-models claude
+python3 clair.py --list-models ollama
 ```
 
 ### Testing
@@ -114,7 +115,7 @@ The application intelligently handles different file types:
 
 4. **PDFs**:
    - **Default**: Render to PNG previews via `convert_pdf_blob_to_image_previews()` (requires `pypdfium2` + `Pillow`)
-   - **With `--extract-text`**: Extract text via `try_extract_pdf_text()` (requires `PyPDF2`)
+   - **With `--extract-text`**: Extract text via `try_extract_pdf_text()` (requires `pypdf`; falls back to legacy `PyPDF2`)
    - **Fallback**: Attach raw binary with explanation
 
 5. **DOCX Files**:
@@ -139,7 +140,7 @@ Each backend has consistent `send_<backend>()` and `list_<backend>_models()` fun
 
 3. **Hugging Face**:
    - API Key: `HUGGINGFACE_API_KEY` environment variable
-   - Inference API endpoint
+   - Inference Providers router: `https://router.huggingface.co` (OpenAI-compatible)
 
 4. **xAI (Grok)**:
    - API Key: `XAI_API_KEY` environment variable
@@ -150,13 +151,22 @@ Each backend has consistent `send_<backend>()` and `list_<backend>_models()` fun
    - Custom payload format handled by `build_gemini_contents()`
    - Supports pagination for model listing
 
-All backends (except Ollama) use `_send_openai_style()` for common request handling.
+6. **Anthropic Claude**:
+   - API Key: `ANTHROPIC_API_KEY` environment variable
+   - Endpoint: `https://api.anthropic.com`, native Messages API via the official `anthropic` SDK (loaded through `_optional_import()`)
+   - `build_claude_messages()` converts the shared OpenAI-style payload into Anthropic content blocks (images first)
+   - Requests are always streamed internally (`CLAUDE_MAX_TOKENS`); server-side refusal fallbacks are enabled for models in `CLAUDE_FALLBACK_MODELS`
+   - Model listing via `client.models.list()`
+
+OpenAI, Hugging Face and xAI use `_send_openai_style()` for common request handling; Gemini and Claude have their own payload formats.
+
+Default models per backend live in `DEFAULT_MODELS`; Hugging Face has none and requires `-m`.
 
 ### Optional Dependencies
 
 The application gracefully handles missing optional modules via `_optional_import()`:
 
-- **PyPDF2**: PDF text extraction (`--extract-text` mode)
+- **pypdf** (or legacy PyPDF2): PDF text extraction (`--extract-text` mode)
 - **python-docx**: DOCX text extraction (`--extract-text` mode)
 - **Pillow**: Document/text-to-image rendering
 - **pypdfium2**: PDF-to-image rendering (paired with Pillow)
@@ -184,19 +194,19 @@ Missing dependencies trigger informative warnings; features degrade gracefully.
 
 ```
 clair/
-├── clair.py                        # Main application (1594 lines)
+├── clair.py                        # Main application (~1761 lines)
 ├── requirements.txt                # Core dependencies
+├── requirements-optional.txt       # Optional extras (previews, extraction, video)
 ├── README.md                       # User documentation (English)
 ├── README.de.md                    # User documentation (German)
 ├── AGENTS.md                       # Developer guidelines
 ├── CLAUDE.md                       # This file
 ├── LICENSE                         # LGPL v3
-├── data/
-│   └── sample.pdf                  # Test data
 ├── tests/
 │   ├── conftest.py                 # Shared test utilities and mocks
 │   ├── unit/                       # Unit tests
 │   │   ├── test_backend_selection.py
+│   │   ├── test_claude_backend.py
 │   │   ├── test_optional_imports.py
 │   │   ├── test_text_extraction_flag.py
 │   │   ├── test_frame_by_frame.py
@@ -225,8 +235,8 @@ The `clair.py` file is organized into these logical sections:
 8. **Document Preview Rendering**: `render_text_block_to_image_b64()`, `convert_pdf_blob_to_image_previews()`, `convert_docx_blob_to_image_previews()`
 9. **Content Building**: `build_user_content()`, `build_gemini_contents()`
 10. **HTTP Communication**: `_post_json()`, `_read_nonstream_json_fallback()`
-11. **Backend Implementations**: `send_ollama()`, `send_with_fallback()`, `send_openai()`, `send_huggingface()`, `send_xai()`, `send_gemini()`
-12. **Model Listing**: `list_ollama_models()`, `list_openai_models()`, `list_huggingface_models()`, `list_xai_models()`, `list_gemini_models()`
+11. **Backend Implementations**: `send_ollama()`, `send_with_fallback()`, `send_openai()`, `send_huggingface()`, `send_xai()`, `send_gemini()`, `send_claude()`
+12. **Model Listing**: `list_ollama_models()`, `list_openai_models()`, `list_gemini_models()`, `list_claude_models()` (OpenAI-compatible backends share `list_openai_models()`)
 13. **Main Entry Point**: `main()`, `process_single()`
 
 ## Development Workflow
@@ -245,7 +255,7 @@ The `clair.py` file is organized into these logical sections:
 
 3. **When Modifying Content Processing**:
    - Changes to text/image/video handling should be in their respective functions
-   - Test with sample files from `data/` directory
+   - Test with small sample files (no sample data is checked in)
    - Ensure graceful degradation for optional dependencies
    - Update both unit and integration tests
 
@@ -268,6 +278,7 @@ The `clair.py` file is organized into these logical sections:
 - `HUGGINGFACE_API_KEY` – Hugging Face
 - `XAI_API_KEY` – xAI/Grok
 - `GEMINI_API_KEY` – Google Gemini
+- `ANTHROPIC_API_KEY` – Anthropic Claude
 
 **Ollama Configuration:**
 - `OLLAMA_HOST` – Ollama endpoint (default: `http://localhost:11434`)
@@ -297,7 +308,7 @@ The `clair.py` file is organized into these logical sections:
 1. **Large Files**: Text files are truncated at configurable lengths to avoid overwhelming model context windows
 2. **Optional Dependencies**: PDF previews require both `pypdfium2` AND `Pillow`; fallback to text extraction or raw binary
 3. **Video Frames**: Frame extraction quality depends on `opencv-python` version and codec support
-4. **Streaming**: Currently only implemented for Ollama; other backends may buffer entire responses
+4. **Streaming**: Supported for Ollama, the OpenAI-compatible backends, Gemini and Claude via `--stream`
 5. **URL Content Type**: Auto-detection from HTTP headers; override with `-t/--type` if needed
 6. **Directory Mode**: Output filenames derived from input filenames; `.txt` extension added
 

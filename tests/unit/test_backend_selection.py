@@ -2,6 +2,7 @@ import sys
 import pytest
 
 from clair import main
+from tests.conftest import make_fake_anthropic
 
 
 class DummyResponse:
@@ -69,7 +70,7 @@ def test_huggingface_models_list(monkeypatch, capsys):
     set_argv(monkeypatch, "--list-models", "huggingface")
 
     def fake_get(url, headers=None, timeout=None):
-        assert url == "https://api-inference.huggingface.co/v1/models"
+        assert url == "https://router.huggingface.co/v1/models"
         assert headers == {"Authorization": "Bearer token"}
         return DummyResponse({"data": [{"id": "hf-test"}]})
 
@@ -193,13 +194,12 @@ def test_claude_models_requires_key(monkeypatch, capsys):
 def test_claude_models_list(monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "token")
     set_argv(monkeypatch, "--list-models", "claude")
-
-    def fake_get(url, headers=None, timeout=None):
-        assert url == "https://api.anthropic.com/v1/models"
-        assert headers == {"Authorization": "Bearer token"}
-        return DummyResponse({"data": [{"id": "claude-3-opus"}]})
-
-    monkeypatch.setattr("clair.requests.get", fake_get)
+    fake = make_fake_anthropic()
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
     main()
     out = capsys.readouterr().out
-    assert "claude-3-opus" in out
+    assert "claude-opus-5-5" in out
+    assert fake.clients[0].kwargs == {
+        "api_key": "token",
+        "base_url": "https://api.anthropic.com",
+    }

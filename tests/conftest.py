@@ -49,5 +49,85 @@ def dummy_get(url, timeout=None):
     return DummyResponse()
 
 
-requests_stub = types.SimpleNamespace(post=dummy_post, get=dummy_get, Response=DummyResponse)
+requests_stub = types.SimpleNamespace(
+    post=dummy_post, get=dummy_get, Response=DummyResponse
+)
 sys.modules.setdefault("requests", requests_stub)
+
+
+def make_fake_anthropic(
+    text_chunks=("Hello", " world"),
+    stop_reason="end_turn",
+    raise_error=None,
+    model_ids=("claude-opus-5-5",),
+):
+    """Build a stand-in for the ``anthropic`` SDK module.
+
+    Records every client and every ``stream()`` call so tests can assert on
+    the request parameters without network access.
+    """
+
+    class APIConnectionError(Exception):
+        pass
+
+    class APIStatusError(Exception):
+        def __init__(self, message, status_code=500):
+            super().__init__(message)
+            self.status_code = status_code
+
+    class AuthenticationError(APIStatusError):
+        pass
+
+    class NotFoundError(APIStatusError):
+        pass
+
+    class RateLimitError(APIStatusError):
+        pass
+
+    fake = types.ModuleType("anthropic")
+    fake.clients = []
+    fake.stream_calls = []
+
+    class _Stream:
+        def __init__(self):
+            self.text_stream = iter(text_chunks)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get_final_message(self):
+            block = types.SimpleNamespace(type="text", text="".join(text_chunks))
+            return types.SimpleNamespace(content=[block], stop_reason=stop_reason)
+
+    class _Messages:
+        def __init__(self, endpoint):
+            self.endpoint = endpoint
+
+        def stream(self, **params):
+            fake.stream_calls.append((self.endpoint, params))
+            if raise_error is not None:
+                raise raise_error(fake)
+            return _Stream()
+
+    class _Models:
+        def list(self):
+            return [types.SimpleNamespace(id=m) for m in model_ids]
+
+    class Anthropic:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.messages = _Messages("messages")
+            self.beta = types.SimpleNamespace(messages=_Messages("beta"))
+            self.models = _Models()
+            fake.clients.append(self)
+
+    fake.Anthropic = Anthropic
+    fake.APIConnectionError = APIConnectionError
+    fake.APIStatusError = APIStatusError
+    fake.AuthenticationError = AuthenticationError
+    fake.NotFoundError = NotFoundError
+    fake.RateLimitError = RateLimitError
+    return fake

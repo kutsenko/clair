@@ -6,7 +6,7 @@ Send a prompt plus arbitrary files (including MP4) to Ollama.
 - Prefers /api/chat; falls back to /api/generate on 404.
 - Images -> base64 in the "images" field (for vision models).
 - Text files -> appended to the prompt as code blocks.
-- PDF/DOCX -> optional text extraction with --extract-text (PyPDF2 / python-docx).
+- PDF/DOCX -> optional text extraction with --extract-text (pypdf / python-docx).
 - MP4 -> extracts N frames (PNG, base64) and appends them to "images".
 
 Compatible with Ollama 0.11.10 (REST).
@@ -29,7 +29,6 @@ from typing import Any, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
-
 
 # --------------------------- Logging / Tracing ---------------------------
 
@@ -69,9 +68,10 @@ def _optional_import(module_name: str) -> Optional[Any]:
 
 
 def try_extract_pdf_text(path: str) -> str:
-    module = _optional_import("PyPDF2")
+    # pypdf is the maintained successor of PyPDF2; keep PyPDF2 as fallback.
+    module = _optional_import("pypdf") or _optional_import("PyPDF2")
     if module is None:
-        LOG.debug("PyPDF2 not installed – PDF will not be extracted.")
+        LOG.debug("pypdf not installed – PDF will not be extracted.")
         return ""
     try:
         text = []
@@ -402,6 +402,18 @@ def convert_pdf_blob_to_image_previews(
         LOG.debug("No PDF preview images were generated.")
 
     return previews, total_pages
+
+
+# Default model per backend when -m/--model is not given. Hugging Face has no
+# sensible default because available models depend on the chosen provider.
+DEFAULT_MODELS = {
+    "ollama": "qwen3.8",
+    "openai": "gpt-6.2-sol",
+    "xai": "grok-4.7",
+    "gemini": "gemini-4-carbon",
+    "claude": "claude-opus-5-5",
+}
+
 VIDEO_EXT = {".mp4"}  # extend as needed: .mov, .mkv ...
 IMAGE_MIME_PREFIXES = ("image/",)
 
@@ -797,9 +809,124 @@ def send_xai(base_url: str, payload: dict, api_key: str, stream: bool) -> str:
     return _send_openai_style(base_url, payload, api_key, stream, "xAI")
 
 
+# ------------------------------- Claude ----------------------------------
+
+# Output budget per request; requests are always streamed internally, so a
+# large value does not risk HTTP timeouts.
+CLAUDE_MAX_TOKENS = 64000
+
+# Models that accept server-side refusal fallbacks (beta). On a policy decline
+# the API re-runs the request on a suitable fallback model in the same call.
+CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+CLAUDE_FALLBACK_MODELS = {
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+}
+
+
+def _load_anthropic_sdk() -> Any:
+    """Return the anthropic SDK module or exit with an install hint."""
+    sdk = _optional_import("anthropic")
+    if sdk is None:
+        LOG.error("The 'anthropic' package is required for backend 'claude'.")
+        print(
+            "[ERROR] The 'anthropic' package is required for backend 'claude'."
+            " Install it with 'pip install anthropic'.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return sdk
+
+
+def build_claude_messages(payload: dict) -> List[dict]:
+    """Convert an OpenAI-style chat payload into Anthropic Messages API format.
+
+    Text parts become ``text`` blocks; ``image_url`` parts with data URLs become
+    base64 ``image`` blocks (other URLs become ``url`` image sources). Images are
+    placed before the text, which Claude handles best.
+    """
+    messages: List[dict] = []
+    for msg in payload.get("messages", []):
+        content = msg.get("content")
+        if isinstance(content, str):
+            parts: List[dict] = [{"type": "text", "text": content}]
+        else:
+            parts = list(content or [])
+        images: List[dict] = []
+        texts: List[dict] = []
+        for part in parts:
+            if part.get("type") == "text":
+                texts.append({"type": "text", "text": part.get("text", "")})
+            elif part.get("type") == "image_url":
+                url = (part.get("image_url") or {}).get("url", "")
+                if url.startswith("data:") and ";base64," in url:
+                    header, data = url.split(",", 1)
+                    media_type = header[len("data:") :].split(";", 1)[0]
+                    source = {"type": "base64", "media_type": media_type, "data": data}
+                else:
+                    source = {"type": "url", "url": url}
+                images.append({"type": "image", "source": source})
+        messages.append({"role": msg.get("role", "user"), "content": images + texts})
+    return messages
+
+
 def send_claude(base_url: str, payload: dict, api_key: str, stream: bool) -> str:
-    """Send payload to Anthropic's Claude Chat Completions API."""
-    return _send_openai_style(base_url, payload, api_key, stream, "Claude")
+    """Send payload to Anthropic's Messages API via the official SDK."""
+    sdk = _load_anthropic_sdk()
+    model = payload.get("model")
+    client = sdk.Anthropic(api_key=api_key, base_url=base_url)
+    params: dict = {
+        "model": model,
+        "max_tokens": CLAUDE_MAX_TOKENS,
+        "messages": build_claude_messages(payload),
+    }
+    if model in CLAUDE_FALLBACK_MODELS:
+        messages_api = client.beta.messages
+        params["betas"] = [CLAUDE_FALLBACK_BETA]
+        params["fallbacks"] = "default"
+    else:
+        messages_api = client.messages
+
+    try:
+        with messages_api.stream(**params) as response_stream:
+            if stream:
+                for chunk in response_stream.text_stream:
+                    print(chunk, end="", flush=True)
+            message = response_stream.get_final_message()
+    except sdk.AuthenticationError as e:
+        _claude_fail("Authentication failed – check ANTHROPIC_API_KEY", e)
+    except sdk.NotFoundError as e:
+        _claude_fail(f"Model '{model}' not found", e)
+    except sdk.RateLimitError as e:
+        _claude_fail("Rate limit exceeded – try again later", e)
+    except sdk.APIStatusError as e:
+        _claude_fail(f"Request failed with HTTP {e.status_code}", e)
+    except sdk.APIConnectionError as e:
+        _claude_fail("Connection to the Anthropic API failed", e)
+
+    text = "".join(
+        getattr(block, "text", "")
+        for block in message.content
+        if getattr(block, "type", None) == "text"
+    )
+    if not stream:
+        print(text)
+    if message.stop_reason == "refusal":
+        LOG.warning("Claude declined the request (stop_reason=refusal).")
+        print("[WARN] Claude declined the request.", file=sys.stderr)
+    elif message.stop_reason == "max_tokens":
+        LOG.warning("Claude response truncated at max_tokens=%d.", CLAUDE_MAX_TOKENS)
+        print("[WARN] Claude response was truncated (max_tokens).", file=sys.stderr)
+    return text
+
+
+def _claude_fail(reason: str, error: Exception) -> None:
+    LOG.error("Request to Claude failed: %s: %s", reason, error)
+    print(f"[ERROR] Request to Claude failed: {reason}: {error}", file=sys.stderr)
+    sys.exit(1)
 
 
 def list_openai_models(base_url: str, api_key: str, provider: str = "OpenAI") -> None:
@@ -864,24 +991,16 @@ def list_gemini_models(base_url: str, api_key: str) -> None:
 
 
 def list_claude_models(base_url: str, api_key: str) -> None:
-    """Fetch and print available models from the Anthropic Claude API."""
-    url = base_url.rstrip("/") + "/v1/models"
-    headers = {"Authorization": f"Bearer {api_key}"}
+    """Fetch and print available models from the Anthropic API via the SDK."""
+    sdk = _load_anthropic_sdk()
+    client = sdk.Anthropic(api_key=api_key, base_url=base_url)
     try:
-        resp = requests.get(url, headers=headers, timeout=60)
-        resp.raise_for_status()
-        data = resp.json()
-        for item in data.get("data", []):
-            model_id = item.get("id")
-            if model_id:
-                print(model_id)
-    except requests.RequestException as e:
+        for model in client.models.list():
+            print(model.id)
+    except (sdk.APIStatusError, sdk.APIConnectionError) as e:
         LOG.error("Request to Claude models endpoint failed: %s", e)
         print(f"[ERROR] Request to Claude models endpoint failed: {e}", file=sys.stderr)
         sys.exit(1)
-
-
-# --------------------------------- CLI -----------------------------------
 
 
 def process_single(args) -> None:
@@ -961,7 +1080,10 @@ def process_single(args) -> None:
         )
         text_attachments.append((name, placeholder))
         LOG.info(
-            "Stored binary attachment for '%s' (mime=%s, %d bytes)", name, mime, len(data)
+            "Stored binary attachment for '%s' (mime=%s, %d bytes)",
+            name,
+            mime,
+            len(data),
         )
 
     # --- Gather URLs ---
@@ -1017,9 +1139,7 @@ def process_single(args) -> None:
                 if guess_ext.lower() == ".pdf":
                     header_main = "application/pdf"
                 elif guess_ext.lower() == ".docx":
-                    header_main = (
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    )
+                    header_main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             if header_main == "application/pdf":
                 if args.extract_text:
                     with tempfile.NamedTemporaryFile(suffix=".pdf") as tmp:
@@ -1139,7 +1259,9 @@ def process_single(args) -> None:
                     with open(path, "rb") as fh:
                         blob = fh.read()
                     record_document_attachment(
-                        os.path.basename(path), blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        os.path.basename(path),
+                        blob,
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     )
                     continue
                 except Exception as e:
@@ -1355,8 +1477,12 @@ def main():
     parser.add_argument(
         "-m",
         "--model",
-        default="llama3.2-vision",
-        help="Model name (e.g. llama3.2-vision, gpt-4o, etc.)",
+        default=None,
+        help=(
+            "Model name. Defaults per backend: "
+            + ", ".join(f"{b}={m}" for b, m in DEFAULT_MODELS.items())
+            + "; required for huggingface."
+        ),
     )
     parser.add_argument("-p", "--prompt", help="Prompt/user instruction")
     group = parser.add_mutually_exclusive_group()
@@ -1475,9 +1601,7 @@ def main():
                     file=sys.stderr,
                 )
                 sys.exit(1)
-            list_openai_models(
-                "https://api-inference.huggingface.co", api_key, "Hugging Face"
-            )
+            list_openai_models("https://router.huggingface.co", api_key, "Hugging Face")
         elif backend == "xai":
             api_key = os.environ.get("XAI_API_KEY")
             if not api_key:
@@ -1514,7 +1638,7 @@ def main():
         if args.backend == "openai":
             args.host = "https://api.openai.com"
         elif args.backend == "huggingface":
-            args.host = "https://api-inference.huggingface.co"
+            args.host = "https://router.huggingface.co"
         elif args.backend == "xai":
             args.host = "https://api.x.ai"
         elif args.backend == "gemini":
@@ -1579,6 +1703,17 @@ def main():
             sys.exit(1)
     else:
         args.api_key = None
+
+    if not args.model:
+        args.model = DEFAULT_MODELS.get(args.backend)
+        if not args.model:
+            LOG.error("No default model for backend '%s'.", args.backend)
+            print(
+                f"[ERROR] Backend '{args.backend}' has no default model;"
+                " pass one with -m/--model.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
     LOG.info(
         "Starting clair | model=%s | host=%s | files=%d | urls=%d | stream=%s | backend=%s",
