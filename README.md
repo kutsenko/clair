@@ -71,7 +71,7 @@ Each backend has a default model, used when `-m/--model` is omitted:
 
 | Backend | Default model |
 |---------|---------------|
-| `ollama` | `qwen3.8` (run `ollama pull qwen3.8` first) |
+| `ollama` | `gemma4:e4b` (run `ollama pull gemma4:e4b` first) |
 | `openai` | `gpt-6.2-sol` |
 | `xai` | `grok-4.7` |
 | `gemini` | `gemini-4-carbon` |

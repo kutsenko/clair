@@ -407,7 +407,7 @@ def convert_pdf_blob_to_image_previews(
 # Default model per backend when -m/--model is not given. Hugging Face has no
 # sensible default because available models depend on the chosen provider.
 DEFAULT_MODELS = {
-    "ollama": "qwen3.8",
+    "ollama": "gemma4:e4b",
     "openai": "gpt-6.2-sol",
     "xai": "grok-4.7",
     "gemini": "gemini-4-carbon",

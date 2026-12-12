@@ -56,7 +56,7 @@ Jedes Backend hat ein Standardmodell, das verwendet wird, wenn `-m/--model` fehl
 
 | Backend | Standardmodell |
 |---------|----------------|
-| `ollama` | `qwen3.8` (vorher `ollama pull qwen3.8` ausführen) |
+| `ollama` | `gemma4:e4b` (vorher `ollama pull gemma4:e4b` ausführen) |
 | `openai` | `gpt-6.2-sol` |
 | `xai` | `grok-4.7` |
 | `gemini` | `gemini-4-carbon` |
