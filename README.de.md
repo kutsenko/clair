@@ -1,84 +1,199 @@
-# KI CLI-Tools
+# CLAIR (KI-CLI-Tools)
+
+English version: [README.md](README.md)
+
+CLAIR ist ein Kommandozeilen-Gateway, das Prompts mit Anhängen an mehrere
+KI-Backends schickt: Ollama (lokal oder entfernt), OpenAI, Hugging Face,
+xAI (Grok), Google Gemini und Anthropic Claude. Als Anhänge gehen Text, Bilder,
+MP4-Videos, PDFs, DOCX-Dokumente und URLs.
 
 ## Installation
 
 ### Voraussetzungen
 
 - Python 3.11 oder höher
-- [virtualenv](https://virtualenv.pypa.io/) oder das integrierte Modul `venv`
+- Das integrierte Modul `venv` (oder [virtualenv](https://virtualenv.pypa.io/))
 
 ### Virtuelle Umgebung erstellen und aktivieren
+
+**Linux / macOS**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Unter Windows aktivierst du die Umgebung mit `.\\.venv\\Scripts\\activate`.
+**Windows (PowerShell)**
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+**Windows (cmd.exe)**
+
+```bat
+py -m venv .venv
+.venv\Scripts\activate.bat
+```
+
+Verweigert PowerShell das Ausführen von `Activate.ps1`, erlaube lokale Skripte
+einmalig mit `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+> **In der virtuellen Umgebung `python` verwenden.** Eine Windows-venv enthält
+> nur `python.exe`, kein `python3.exe`. `python3` würde dort einen anderen
+> Interpreter oder den Microsoft-Store-Platzhalter starten. `python` funktioniert
+> in einer aktiven Umgebung auf allen Plattformen. Alle folgenden Befehle
+> verwenden es.
 
 ### Abhängigkeiten installieren
 
 ```bash
-pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
+
+Aktualisiere pip immer über `python -m pip`. Unter Windows bricht
+`pip install --upgrade pip` mit *„To modify pip, please run …\python.exe -m pip
+install --upgrade pip“* ab.
 
 ### Optionale Abhängigkeiten
 
-Installiere diese Extras, wenn du eine erweiterte Dateiverarbeitung benötigst:
+Installiere diese Extras, wenn du eine erweiterte Dateiverarbeitung brauchst:
 
-- `pypdf` – wird mit `--extract-text` verwendet, um PDF-Inhalte zu extrahieren und vor dem Senden an das ausgewählte Backend in die Prompts einzufügen.
-- `python-docx` – wird mit `--extract-text` verwendet, um DOCX-Dateien zu parsen und den Absatztext inline einzubinden.
-- `opencv-python` – extrahiert repräsentative PNG-Frames aus Videodateien bei Verwendung der Verarbeitung `--frame-by-frame`.
-- `pypdfium2` + `Pillow` – rendert PDFs in PNG-Vorschauen, die an visionsfähige Backends hochgeladen werden, wenn `--extract-text` **nicht** angegeben wird.
-- `Pillow` (alleine) – rendert DOCX-Schnappschüsse, damit Textverarbeitungsdateien als Bilder betrachtet werden können, wenn auf Textextraktion verzichtet wird.
+- `pypdf` – mit `--extract-text`, um PDF-Text in den Prompt zu übernehmen.
+- `python-docx` – mit `--extract-text`, um den Absatztext von DOCX-Dateien einzubinden.
+- `pypdfium2` + `Pillow` – rendern PDFs zu PNG-Vorschauen für visionsfähige
+  Backends, wenn `--extract-text` **nicht** angegeben ist.
+- `Pillow` (allein) – rendert DOCX-Schnappschüsse als Bilder, wenn keine Textextraktion erfolgt.
+- `opencv-python` – extrahiert PNG-Frames aus MP4-Videos.
 
-Installiere alle optionalen Extras mit:
+Alle auf einmal installieren:
 
 ```bash
-pip install -r requirements-optional.txt
+python -m pip install -r requirements-optional.txt
+```
+
+Fehlende Extras legen die CLI nicht lahm. Die betroffene Funktion gibt eine
+Warnung aus, und die Datei wird in einfacherer Form angehängt.
+
+## Backends und API-Schlüssel
+
+Das Backend wählst du mit `-b/--backend`. Standard ist `ollama`.
+
+| Backend | Umgebungsvariable für den Schlüssel | Standard-Host | Standardmodell |
+|---------|-------------------------------------|---------------|----------------|
+| `ollama` | – | `OLLAMA_HOST` oder `http://localhost:11434` | `gemma4:e4b` |
+| `openai` | `OPENAI_API_KEY` | `https://api.openai.com` | `gpt-6.2-sol` |
+| `huggingface` | `HUGGINGFACE_API_KEY` | `https://router.huggingface.co` | keines – `-m` angeben |
+| `xai` | `XAI_API_KEY` | `https://api.x.ai` | `grok-4.7` |
+| `gemini` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com` | `gemini-4-carbon` |
+| `claude` | `ANTHROPIC_API_KEY` | `https://api.anthropic.com` | `claude-opus-5-5` |
+
+Das Modell überschreibst du mit `-m/--model`, den Host mit `--host`. Bei Ollama
+muss das Modell auf dem Server vorhanden sein (`ollama pull gemma4:e4b`).
+Alternativ wählst du ein vorhandenes aus `--list-models ollama`.
+
+Das Claude-Backend nutzt das offizielle `anthropic`-Python-SDK (native Messages
+API). Für Modelle, die das unterstützen, schaltet es außerdem serverseitige
+Refusal-Fallbacks ein: Lehnt das Modell eine Anfrage ab, beantwortet die API
+sie mit einem Ersatzmodell.
+
+Umgebungsvariablen setzt du so:
+
+```bash
+# Linux / macOS
+export OPENAI_API_KEY="sk-..."
+export OLLAMA_HOST="http://mein-ollama-server:11434"
+```
+
+```powershell
+# Windows PowerShell
+$env:OPENAI_API_KEY = "sk-..."
+$env:OLLAMA_HOST = "http://mein-ollama-server:11434"
 ```
 
 ## Verwendung
 
-Nachdem du die virtuelle Umgebung aktiviert hast, führe die CLI wie folgt aus:
-
 ```bash
-python3 clair.py -p "Hello" [-f path/to/file | -d path/to/dir | --url https://example.com] [-o [output.txt]] [-b backend]
+python clair.py -p "Hallo" [-f pfad/zur/datei | -d pfad/zum/ordner | --url https://example.com] [-o [ausgabe.txt]] [-b backend] [-m modell]
 ```
 
-Verwende `--url`, um Inhalte von einer Webressource herunterzuladen und sie wie einen Dateianhang einzubinden. Der Inhaltstyp wird anhand der HTTP-Antwort automatisch erkannt; überschreibe ihn bei Bedarf mit `-t/--type` (`image`, `video`, `doc`). `--url` und `-f/--file` schließen sich gegenseitig aus.
+Beispiele:
 
-Wähle das Backend mit `-b/--backend` (`ollama`, `openai`, `huggingface`, `xai`, `gemini` oder `claude`).
-Bei Verwendung des OpenAI-Backends setzt du den API-Schlüssel über die Umgebungsvariable `OPENAI_API_KEY`. Für das Hugging-Face-Backend wird der Schlüssel aus der Umgebungsvariable `HUGGINGFACE_API_KEY` gelesen. Das xAI-Backend (Grok) nutzt die Umgebungsvariable `XAI_API_KEY`. Das Google-Gemini-Backend erwartet eine Umgebungsvariable `GEMINI_API_KEY` und verwendet standardmäßig `https://generativelanguage.googleapis.com`. Das Anthropic-Claude-Backend liest den Schlüssel aus der Umgebungsvariable `ANTHROPIC_API_KEY` und verwendet standardmäßig `https://api.anthropic.com`; es nutzt das offizielle `anthropic`-Python-SDK (native Messages API) und aktiviert serverseitige Refusal-Fallbacks für Modelle, die sie unterstützen.
-
-Jedes Backend hat ein Standardmodell, das verwendet wird, wenn `-m/--model` fehlt:
-
-| Backend | Standardmodell |
-|---------|----------------|
-| `ollama` | `gemma4:e4b` (vorher `ollama pull gemma4:e4b` ausführen) |
-| `openai` | `gpt-6.2-sol` |
-| `xai` | `grok-4.7` |
-| `gemini` | `gemini-4-carbon` |
-| `claude` | `claude-opus-5-5` |
-| `huggingface` | keines – `-m` angeben, z. B. `-m deepseek-ai/DeepSeek-V4.1-Flash` |
-
-Das Hugging-Face-Backend nutzt den Inference-Providers-Router unter `https://router.huggingface.co`.
-Nutze `--list-models BACKEND`, um die verfügbaren Modelle für ein Backend anzuzeigen.
-Unterstützte Backends: `ollama`, `openai`, `huggingface`, `xai`, `gemini`, `claude`.
-Dieses Flag kann nicht mit anderen Optionen kombiniert werden.
-
-Beispiel:
 ```bash
-python3 clair.py --list-models openai
-python3 clair.py --list-models claude
-python3 clair.py --list-models ollama
+# Einfacher Prompt an das Standard-Backend (Ollama)
+python clair.py -p "Hallo"
+
+# Datei mit OpenAI analysieren
+python clair.py -p "Analysiere das" -f pfad/zur/datei -b openai
+
+# Bild mit Claude beschreiben und die Antwort streamen
+python clair.py -p "Was ist auf dem Bild?" -f foto.png -b claude --stream
+
+# Webseite mit Gemini zusammenfassen
+python clair.py -p "Fasse zusammen" --url https://example.com -b gemini
+
+# Jede Datei eines Ordners prüfen, Antworten nach ausgabe_ordner schreiben
+python clair.py -p "Prüfe diese Datei" -d pfad/zum/ordner -o ausgabe_ordner
+
+# Verfügbare Modelle eines Backends anzeigen
+python clair.py --list-models ollama
+python clair.py --list-models claude
 ```
 
-Verwende `-d`/`--directory`, um **rekursiv** jede Datei in einem Ordner zu senden. Jede Antwort wird unter `<filename>.txt` geschrieben oder, wenn `-o` auf ein Verzeichnis verweist, in diesem Verzeichnis unter Beibehaltung des relativen Pfads gespeichert.
+### Optionen
 
-Für Modelle, die nur einzelne Bilder akzeptieren, aktiviere `--frame-by-frame`, um extrahierte Videoframes einzeln zu senden und die Antworten zu verketten.
+| Option | Beschreibung |
+|--------|--------------|
+| `-p, --prompt` | Prompt / Anweisung |
+| `-f, --file` | Datei anhängen (mehrfach möglich) |
+| `--url` | URL herunterladen und den Inhalt anhängen (mehrfach möglich; nicht mit `-f` kombinierbar) |
+| `-t, --type {image,video,doc}` | Erkannten Inhaltstyp für `--url` überschreiben |
+| `-d, --directory` | Jede Datei eines Ordners **rekursiv** verarbeiten, eine Anfrage pro Datei |
+| `-o, --output [DATEI]` | Antwort in eine Datei schreiben (siehe unten) |
+| `-b, --backend` | `ollama`, `openai`, `huggingface`, `xai`, `gemini` oder `claude` |
+| `-m, --model` | Modellname (Standardwerte: siehe Tabelle oben) |
+| `--host` | API-Host (Standard hängt vom Backend ab) |
+| `--list-models BACKEND` | Verfügbare Modelle ausgeben und beenden (nicht mit anderen Optionen kombinierbar) |
+| `--stream` | Antwort während der Erzeugung ausgeben |
+| `--extract-text` | PDF/DOCX-Text lokal extrahieren statt Seitenvorschauen zu senden |
+| `--max-chars N` | Maximale Zeichen pro Textdatei vor dem Kürzen (Standard 200000) |
+| `--video-max-frames N` | Maximale Anzahl Frames pro Video (Standard 8) |
+| `--video-width N` | Frames auf diese Breite skalieren, `0` = aus (Standard 640) |
+| `--frame-by-frame` | Jedes Bild bzw. jeden Videoframe einzeln senden und die Antworten zusammenfügen |
+| `-v, --verbose` | Mehr Ausgaben (`-v` = INFO, `-vv` = DEBUG) |
+| `--debug` | Wie `-vv` |
 
-Nutze `-o`/`--output`, um die Modellantwort in einer Datei zu speichern. Wenn kein Dateiname angegeben wird, wird der Name der ersten angehängten Datei mit angehängtem `.txt` verwendet; sind keine Dateien angehängt, wird `response.txt` erstellt.
+### Ausgabedateien
 
-Standardmäßig rendert die CLI PDF- und DOCX-Dateien in PNG-Vorschau-Bilder und sendet diese an visionsfähige Backends (z. B. multimodale Ollama-Modelle). Wenn die Vorschau-Toolchain nicht verfügbar ist, wird das Binärdokument stattdessen mit einem Hinweis angehängt, wie Vorschauen aktiviert werden können. Verwende `--extract-text`, wenn du lokale Extraktionstools (PDF via pypdf, DOCX via python-docx) bevorzugst, bevor der Inhalt in den Prompt eingebettet wird.
+Mit `-o` ohne Dateinamen landet die Antwort in `<erste Datei>.txt`, oder in
+`response.txt`, wenn nichts angehängt ist. Im Ordnermodus (`-d`) wird jede
+Antwort nach `<dateiname>.txt` geschrieben. Zeigt `-o` auf einen Ordner, werden
+die Antworten dort unter Beibehaltung der relativen Pfade gespeichert.
+
+### Dokumente und Videos
+
+Standardmäßig rendert die CLI PDF- und DOCX-Dateien zu PNG-Vorschaubildern und
+sendet diese an visionsfähige Backends. Fehlen die Vorschau-Werkzeuge, wird das
+Dokument als Binärdaten mit einem Hinweis angehängt, wie sich Vorschauen
+aktivieren lassen. Mit `--extract-text` wird stattdessen der Dokumenttext
+eingebettet: `pypdf` für PDFs, `python-docx` für DOCX-Dateien.
+
+Videoframes aus MP4-Dateien werden als Bilder gesendet. Für Modelle, die nur ein
+Bild pro Anfrage annehmen, ergänze `--frame-by-frame`.
+
+## Entwicklung
+
+```bash
+python -m pip install -r requirements.txt -r requirements-optional.txt
+python -m pytest            # Testsuite ausführen
+python clair.py -p "Hallo"  # Smoke-Test (braucht einen erreichbaren Ollama-Server)
+```
+
+Formatiert wird mit `black`, gelintet mit `ruff`. Hinweise für Beiträge stehen in
+[AGENTS.md](AGENTS.md).
+
+## Lizenz
+
+LGPL v3 – siehe [LICENSE](LICENSE).

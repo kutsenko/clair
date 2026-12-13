@@ -14,43 +14,44 @@ The entire application is contained in a single **~1761-line `clair.py` file** o
 
 ```bash
 # Create and activate virtual environment
-python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .\.venv\Scripts\activate
+python3 -m venv .venv      # On Windows: py -m venv .venv
+source .venv/bin/activate  # On Windows: .\.venv\Scripts\Activate.ps1
+# Inside the venv always use `python` (Windows venvs have no python3.exe)
 
 # Install dependencies
-pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 
 # Install optional dependencies for document/video processing
-pip install -r requirements-optional.txt
+python -m pip install -r requirements-optional.txt
 ```
 
 ### Running the Application
 
 ```bash
 # Basic usage: send prompt to default backend (Ollama)
-python3 clair.py -p "Hello"
+python clair.py -p "Hello"
 
 # With file attachment and specific backend
-python3 clair.py -p "Analyze this" -f path/to/file -b openai
+python clair.py -p "Analyze this" -f path/to/file -b openai
 
 # Process entire directory recursively
-python3 clair.py -p "Review all files" -d path/to/directory -o output_dir
+python clair.py -p "Review all files" -d path/to/directory -o output_dir
 
 # Fetch and process content from URL
-python3 clair.py -p "Summarize" --url https://example.com -b gemini
+python clair.py -p "Summarize" --url https://example.com -b gemini
 
 # List available models for a backend
-python3 clair.py --list-models openai
-python3 clair.py --list-models claude
-python3 clair.py --list-models ollama
+python clair.py --list-models openai
+python clair.py --list-models claude
+python clair.py --list-models ollama
 ```
 
 ### Testing
 
 ```bash
 # Run the smoke test (mandatory before committing)
-python3 clair.py -p "Hello"
+python clair.py -p "Hello"
 
 # Run all automated tests
 pytest
@@ -266,7 +267,7 @@ The `clair.py` file is organized into these logical sections:
    - Document with English comments and docstrings
 
 5. **Testing Requirements**:
-   - Run smoke test: `python3 clair.py -p "Hello"`
+   - Run smoke test: `python clair.py -p "Hello"`
    - Run full test suite: `pytest`
    - Ensure tests pass before committing
    - Add tests for new backends, content types, or features
