@@ -15,6 +15,7 @@ Extended tracing via --verbose/--debug: endpoints, duration, status/body, error 
 
 import argparse
 import base64
+import contextlib
 import io
 import json
 import logging
@@ -25,7 +26,7 @@ import tempfile
 import textwrap
 import time
 from importlib import import_module, util
-from typing import Any, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -116,22 +117,42 @@ def extract_video_frames_b64(
     Extracts up to max_frames evenly distributed frames and returns them
     as base64-encoded PNG strings. Requires opencv-python.
     """
+    frames, _ = extract_video_frames(
+        path, max_frames=max_frames, target_width=target_width
+    )
+    return [b64 for b64, _ in frames]
+
+
+def extract_video_frames(
+    path: str,
+    max_frames: int = 8,
+    target_width: Optional[int] = 640,
+) -> Tuple[List[Tuple[str, Optional[float]]], Optional[float]]:
+    """
+    Extracts up to max_frames evenly distributed frames.
+
+    Returns ``(frames, duration)``: each frame is a base64-encoded PNG plus its
+    position in seconds, and duration is the video length in seconds. Times are
+    None when the container reports no frame rate. Requires opencv-python.
+    """
     cv2_module = _optional_import("cv2")
     if cv2_module is None:
         LOG.error("opencv-python is required for video frames.")
-        return []
+        return [], None
 
     LOG.info("Video detected, extracting frames: %s", path)
     cap = cv2_module.VideoCapture(path)
     if not cap.isOpened():
         LOG.error("Could not open video: %s", path)
-        return []
+        return [], None
 
     try:
         frame_count = int(cap.get(cv2_module.CAP_PROP_FRAME_COUNT) or 0)
         if frame_count <= 0:
             LOG.error("No valid frames in: %s", path)
-            return []
+            return [], None
+        fps = float(cap.get(getattr(cv2_module, "CAP_PROP_FPS", 5)) or 0)
+        duration = frame_count / fps if fps > 0 else None
 
         num = max(1, min(max_frames, frame_count))
         indices = (
@@ -140,7 +161,7 @@ def extract_video_frames_b64(
             else [0]
         )
 
-        images_b64: List[str] = []
+        images_b64: List[Tuple[str, Optional[float]]] = []
         for idx in indices:
             cap.set(cv2_module.CAP_PROP_POS_FRAMES, idx)
             ok, frame = cap.read()
@@ -164,7 +185,7 @@ def extract_video_frames_b64(
                 LOG.debug("Frame %d could not be encoded as PNG.", idx)
                 continue
             b64 = base64.b64encode(buf.tobytes()).decode("ascii")
-            images_b64.append(b64)
+            images_b64.append((b64, idx / fps if fps > 0 else None))
 
         LOG.info(
             "Extracted %d frames from '%s' (target width: %s)",
@@ -172,7 +193,7 @@ def extract_video_frames_b64(
             os.path.basename(path),
             f"{target_width}px" if target_width else "original",
         )
-        return images_b64
+        return images_b64, duration
     finally:
         cap.release()
         del cap  # optional
@@ -1033,8 +1054,167 @@ def list_claude_models(base_url: str, api_key: str) -> None:
         sys.exit(1)
 
 
+def describe_frame(
+    video_name: str, number: int, total: int, seconds: Optional[float]
+) -> str:
+    """Label one extracted frame, e.g. "frame 2 of 4 of 'a.mp4' at 1.3 s"."""
+    label = f"frame {number} of {total} of video '{video_name}'"
+    return f"{label} at {seconds:.1f} s" if seconds is not None else label
+
+
+def describe_video_frames(
+    name: str,
+    frames: List[Tuple[str, Optional[float]]],
+    duration: Optional[float],
+) -> str:
+    """Tell the model which frames of a video it gets, in which order and when."""
+    length = f" ({duration:.1f} s long)" if duration is not None else ""
+    times = [seconds for _, seconds in frames]
+    if all(t is not None for t in times):
+        when = ", taken at " + ", ".join(f"{t:.1f} s" for t in times)
+    else:
+        when = ""
+    return (
+        f"Video '{name}'{length}: {len(frames)} frames are attached as images in"
+        f" chronological order{when}. Treat them as one continuous scene."
+    )
+
+
+def send_request(
+    args,
+    text: str,
+    images: List[Tuple[str, str]],
+    videos: Optional[List[Tuple[str, str]]] = None,
+    documents: Optional[List[dict]] = None,
+    *,
+    stream: Optional[bool] = None,
+) -> str:
+    """Build the backend-specific payload for one prompt and send it.
+
+    The send functions print the answer to stdout and return it.
+    """
+    stream = args.stream if stream is None else stream
+    videos = videos or []
+    if args.backend == "gemini":
+        payload = {
+            "contents": build_gemini_contents(
+                text,
+                [(b64, _ensure_image_mime(mime)) for b64, mime in images],
+                videos,
+            )
+        }
+        return send_gemini(
+            args.host, payload, model=args.model, api_key=args.api_key, stream=stream
+        )
+
+    if args.backend in ("openai", "huggingface", "xai", "claude"):
+        content_parts: List[dict] = [{"type": "text", "text": text}]
+        for b64, mime in images:
+            content_parts.append(
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{_ensure_image_mime(mime)};base64,{b64}"
+                    },
+                }
+            )
+        for b64, mime in videos:
+            content_parts.append(
+                {"type": "video_url", "video_url": {"url": f"data:{mime};base64,{b64}"}}
+            )
+        payload = {
+            "model": args.model,
+            "messages": [{"role": "user", "content": content_parts}],
+            "stream": bool(stream),
+        }
+        sender = {
+            "openai": send_openai,
+            "huggingface": send_huggingface,
+            "xai": send_xai,
+            "claude": send_claude,
+        }[args.backend]
+        return sender(args.host, payload, api_key=args.api_key, stream=stream)
+
+    # Ollama: /api/chat with images as a list of base64 strings.
+    payload = {
+        "model": args.model,
+        "messages": [{"role": "user", "content": text}],
+        "stream": bool(stream),
+    }
+    if images:
+        payload["messages"][0]["images"] = [b64 for b64, _ in images]
+        LOG.info("Images in payload: %d (including possible video frames)", len(images))
+    if documents:
+        payload["messages"][0]["documents"] = documents
+    return send_with_fallback(
+        args.host,
+        payload,
+        images_present=bool(images),
+        user_content=text,
+        stream=stream,
+    )
+
+
+FRAME_PROMPT = (
+    "You are looking at one still image: {label} (image {index} of {total}).\n"
+    "Describe precisely what is visible in this single image: objects, people,"
+    " their positions in the picture, colors, text, and anything else that"
+    " matters for the task below. Describe only this image. Do not guess what"
+    " happens before or after it and do not claim to see other images.\n\n"
+    "Task: {task}"
+)
+
+SYNTHESIS_PROMPT = (
+    "{total} images were analyzed one at a time. Their descriptions follow in"
+    " chronological order; for video frames, the time stamp is given.\n\n"
+    "{observations}\n\n"
+    "Using these descriptions, fulfil the request below with one coherent,"
+    " flowing answer about the whole sequence: what happens, how things move or"
+    " change, and in which order. Compare the images to infer motion and change."
+    " Do not describe the images one by one and do not mention that they were"
+    " analyzed separately.\n\n"
+    "Request:\n{task}"
+)
+
+
+def describe_images_one_by_one(
+    args,
+    user_content: str,
+    images: List[Tuple[str, str]],
+    labels: List[str],
+    documents: Optional[List[dict]] = None,
+) -> str:
+    """Analyze each image in its own request, then merge the findings.
+
+    For models that accept only one image per request. Each image is
+    described on its own (quietly, logged at INFO level with -v); a final
+    text-only request turns the descriptions into one answer, which is the
+    only thing printed.
+    """
+    total = len(images)
+    LOG.info("Frame-by-frame mode: describing %d images one at a time", total)
+    observations: List[str] = []
+    for index, (image, label) in enumerate(zip(images, labels), start=1):
+        prompt = FRAME_PROMPT.format(
+            label=label, index=index, total=total, task=args.prompt or ""
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            description = send_request(args, prompt, [image], stream=False).strip()
+        LOG.info("Image %d/%d (%s): %s", index, total, label, description)
+        observations.append(f"{index}. {label}: {description}")
+
+    synthesis = SYNTHESIS_PROMPT.format(
+        total=total, observations="\n".join(observations), task=user_content
+    )
+    LOG.info("Frame-by-frame mode: combining %d descriptions", total)
+    return send_request(args, synthesis, [], documents=documents)
+
+
 def process_single(args) -> None:
     images_b64: List[Tuple[str, str]] = []
+    # Human-readable names for entries of images_b64, by index (file name,
+    # or video frame with its time stamp). Unlabelled entries get "image N".
+    image_labels: Dict[int, str] = {}
     videos_b64: List[Tuple[str, str]] = []
     text_attachments: List[Tuple[str, str]] = []
     video_notes: List[str] = []
@@ -1057,17 +1237,18 @@ def process_single(args) -> None:
             )
             LOG.info("Attached video natively: %s (%d bytes)", name, len(blob))
             return
-        frames = extract_video_frames_b64(
+        frames, duration = extract_video_frames(
             path,
             max_frames=max(1, args.video_max_frames),
             target_width=args.video_width if args.video_width > 0 else None,
         )
         if frames:
-            images_b64.extend((frame, "image/png") for frame in frames)
-            video_notes.append(
-                f"Extracted {len(frames)} frames from '{name}' "
-                f"(width ~{args.video_width if args.video_width > 0 else 'original'} px)."
-            )
+            for number, (frame, seconds) in enumerate(frames, start=1):
+                image_labels[len(images_b64)] = describe_frame(
+                    name, number, len(frames), seconds
+                )
+                images_b64.append((frame, "image/png"))
+            video_notes.append(describe_video_frames(name, frames, duration))
         else:
             video_notes.append(
                 f"Video '{name}' could not be processed "
@@ -1164,6 +1345,7 @@ def process_single(args) -> None:
                 mime = header_ct.split(";")[0].strip().lower()
                 if not mime.startswith("image/"):
                     mime = None
+                image_labels[len(images_b64)] = f"image '{name}'"
                 images_b64.append(
                     (
                         base64.b64encode(resp.content).decode("ascii"),
@@ -1239,6 +1421,7 @@ def process_single(args) -> None:
         if is_image(path):
             try:
                 mime, _ = mimetypes.guess_type(path)
+                image_labels[len(images_b64)] = f"image '{os.path.basename(path)}'"
                 images_b64.append((to_base64(path), _ensure_image_mime(mime)))
                 LOG.info("Added image: %s", path)
             except Exception as e:
@@ -1307,194 +1490,15 @@ def process_single(args) -> None:
 
     user_content = build_user_content(args.prompt, text_attachments, video_notes)
 
-    # Optional frame-by-frame mode: send each image separately
     if args.frame_by_frame and images_b64:
-        LOG.info(
-            "Frame-by-frame mode enabled: sending %d images individually",
-            len(images_b64),
+        labels = [image_labels.get(i, f"image {i + 1}") for i in range(len(images_b64))]
+        response = describe_images_one_by_one(
+            args, user_content, images_b64, labels, document_attachments
         )
-        responses: List[str] = []
-        for b64, mime in images_b64:
-            if args.backend == "gemini":
-                payload = {
-                    "contents": build_gemini_contents(
-                        user_content, [(b64, _ensure_image_mime(mime))]
-                    )
-                }
-                resp = send_gemini(
-                    args.host,
-                    payload,
-                    model=args.model,
-                    api_key=args.api_key,
-                    stream=args.stream,
-                )
-            elif args.backend in ("openai", "huggingface", "xai", "claude"):
-                content_parts = [{"type": "text", "text": user_content}]
-                content_parts.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{_ensure_image_mime(mime)};base64,{b64}"
-                        },
-                    }
-                )
-                payload = {
-                    "model": args.model,
-                    "messages": [{"role": "user", "content": content_parts}],
-                    "stream": True if args.stream else False,
-                }
-                if args.backend == "openai":
-                    resp = send_openai(
-                        args.host,
-                        payload,
-                        api_key=args.api_key,
-                        stream=args.stream,
-                    )
-                elif args.backend == "huggingface":
-                    resp = send_huggingface(
-                        args.host,
-                        payload,
-                        api_key=args.api_key,
-                        stream=args.stream,
-                    )
-                elif args.backend == "xai":
-                    resp = send_xai(
-                        args.host,
-                        payload,
-                        api_key=args.api_key,
-                        stream=args.stream,
-                    )
-                else:
-                    resp = send_claude(
-                        args.host,
-                        payload,
-                        api_key=args.api_key,
-                        stream=args.stream,
-                    )
-            else:
-                payload = {
-                    "model": args.model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": user_content,
-                            "images": [b64],
-                        }
-                    ],
-                    "stream": True if args.stream else False,  # <<< IMPORTANT
-                }
-                if document_attachments:
-                    payload["messages"][0]["documents"] = document_attachments
-                resp = send_with_fallback(
-                    args.host,
-                    payload,
-                    images_present=True,
-                    user_content=user_content,
-                    stream=args.stream,
-                )
-            responses.append(resp)
-        response = "\n".join(responses)
     else:
-        # Payload for /api/chat – IMPORTANT: set stream flag correctly
-        if args.backend == "gemini":
-            payload = {
-                "contents": build_gemini_contents(
-                    user_content,
-                    [(b64, _ensure_image_mime(mime)) for b64, mime in images_b64],
-                    videos_b64,
-                )
-            }
-            response = send_gemini(
-                args.host,
-                payload,
-                model=args.model,
-                api_key=args.api_key,
-                stream=args.stream,
-            )
-        elif args.backend in ("openai", "huggingface", "xai", "claude"):
-            content_parts = [{"type": "text", "text": user_content}]
-            for b64, mime in images_b64:
-                content_parts.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{_ensure_image_mime(mime)};base64,{b64}"
-                        },
-                    }
-                )
-            for b64, mime in videos_b64:
-                content_parts.append(
-                    {
-                        "type": "video_url",
-                        "video_url": {"url": f"data:{mime};base64,{b64}"},
-                    }
-                )
-            payload = {
-                "model": args.model,
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": content_parts,
-                    }
-                ],
-                "stream": True if args.stream else False,
-            }
-            if args.backend == "openai":
-                response = send_openai(
-                    args.host,
-                    payload,
-                    api_key=args.api_key,
-                    stream=args.stream,
-                )
-            elif args.backend == "huggingface":
-                response = send_huggingface(
-                    args.host,
-                    payload,
-                    api_key=args.api_key,
-                    stream=args.stream,
-                )
-            elif args.backend == "xai":
-                response = send_xai(
-                    args.host,
-                    payload,
-                    api_key=args.api_key,
-                    stream=args.stream,
-                )
-            else:
-                response = send_claude(
-                    args.host,
-                    payload,
-                    api_key=args.api_key,
-                    stream=args.stream,
-                )
-        else:
-            payload = {
-                "model": args.model,
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": user_content,
-                    }
-                ],
-                "stream": True if args.stream else False,  # <<< IMPORTANT
-            }
-            if images_b64:
-                payload["messages"][0]["images"] = [b64 for b64, _ in images_b64]
-                LOG.info(
-                    "Images in payload: %d (including possible video frames)",
-                    len(images_b64),
-                )
-            if document_attachments:
-                payload["messages"][0]["documents"] = document_attachments
-
-            # Send (with fallback & tracing)
-            response = send_with_fallback(
-                args.host,
-                payload,
-                images_present=bool(images_b64),
-                user_content=user_content,
-                stream=args.stream,
-            )
+        response = send_request(
+            args, user_content, images_b64, videos_b64, document_attachments
+        )
 
     if args.output:
         if args.output is True:
@@ -1602,7 +1606,11 @@ def main():
     parser.add_argument(
         "--frame-by-frame",
         action="store_true",
-        help="Send images/video frames individually and join responses",
+        help=(
+            "For models that accept only one image per request: describe each"
+            " image/video frame in its own request, then combine the"
+            " descriptions into one coherent answer (per-image notes with -v)"
+        ),
     )
     parser.add_argument(
         "-o",

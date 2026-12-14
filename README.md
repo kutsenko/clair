@@ -160,7 +160,7 @@ python clair.py --list-models claude
 | `--video-max-frames N` | Maximum frames extracted per video (default 8) |
 | `--video-width N` | Resize video frames to this width, `0` = off (default 640) |
 | `--video-mode {frames,native}` | `frames` (default) extracts still images; `native` sends the whole video file (see below) |
-| `--frame-by-frame` | Send each image or video frame in its own request and join the answers |
+| `--frame-by-frame` | Describe each image or video frame in its own request, then combine the descriptions into one coherent answer (see below) |
 | `-v, --verbose` | More logging (`-v` = INFO, `-vv` = DEBUG) |
 | `--debug` | Same as `-vv` |
 
@@ -179,8 +179,25 @@ is attached as binary data with a note on how to enable previews. Use
 `--extract-text` to embed the document text instead, using `pypdf` for PDFs and
 `python-docx` for DOCX files.
 
-Videos (`.mp4`, `.mov`, `.webm`) are sent as extracted frames by default.
-For models that accept only one image per request, add `--frame-by-frame`.
+Videos (`.mp4`, `.mov`, `.webm`) are sent as extracted frames by default:
+`--video-max-frames` evenly spaced still images, in chronological order. The
+prompt tells the model the video's length and the time stamp of each frame,
+so it can describe the scene as one continuous sequence.
+
+**`--frame-by-frame`** is for models that accept only one image per request.
+It works in two steps:
+
+1. Each image or frame is sent on its own, labelled with its position
+   (e.g. *"frame 2 of 4 of video 'clip.mp4' at 1.3 s"*), and the model
+   describes only what is visible in it.
+2. A final, text-only request gives the model all these descriptions in order
+   and asks for one coherent answer to your prompt: what happens, how things
+   move or change, and in which order.
+
+Only the combined answer is printed (and written with `-o`). Add `-v` to see
+the description of each frame on stderr. With N frames this makes N + 1
+requests, so it is slower than the default mode; prefer the default whenever
+the model accepts several images at once.
 
 With `--video-mode native`, the whole video file is sent instead, so the model
 sees motion and timing and not only a few still images:

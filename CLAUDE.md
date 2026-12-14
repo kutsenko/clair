@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **CLAIR (AI CLI Tools)** is a unified command-line gateway for interacting with multiple AI/LLM backends (Ollama, OpenAI, Hugging Face, xAI/Grok, Google Gemini, Anthropic Claude). It enables users to send prompts with attachments (text files, images, videos, PDFs, DOCX documents) to different AI models with intelligent content processing and format handling.
 
-The entire application is contained in a single **~1832-line `clair.py` file** organized into logical sections for maintainability.
+The entire application is contained in a single **~1840-line `clair.py` file** organized into logical sections for maintainability.
 
 ## Common Commands
 
@@ -111,7 +111,8 @@ The application intelligently handles different file types:
    - Base64-encoded for backend transmission
 
 3. **Videos** (MP4, MOV, WebM), handled by the `add_video()` helper in `process_single()`:
-   - **Default (`--video-mode frames`)**: Frame extraction via `extract_video_frames_b64()` (requires `opencv-python`); `--frame-by-frame` sends frames individually
+   - **Default (`--video-mode frames`)**: Frame extraction via `extract_video_frames()` (frames with time stamps plus duration; `extract_video_frames_b64()` is a thin wrapper; requires `opencv-python`). `describe_video_frames()` adds a note with duration and frame times to the prompt
+   - **`--frame-by-frame`**: `describe_images_one_by_one()` sends each image alone with `FRAME_PROMPT` (labelled via `describe_frame()`, stdout suppressed, logged at INFO), then one text-only request with `SYNTHESIS_PROMPT` merges the descriptions; only that answer is printed
    - **`--video-mode native`**: Whole file base64-encoded into `videos_b64`, sent as Gemini `inline_data` or OpenAI-compatible `video_url` part (for `NATIVE_VIDEO_BACKENDS`; e.g. vLLM with Qwen-VL). Ollama and Claude fall back to frames with a warning. Not combinable with `--frame-by-frame`
 
 4. **PDFs**:
@@ -159,7 +160,7 @@ Each backend has consistent `send_<backend>()` and `list_<backend>_models()` fun
    - Requests are always streamed internally (`CLAUDE_MAX_TOKENS`); server-side refusal fallbacks are enabled for models in `CLAUDE_FALLBACK_MODELS`
    - Model listing via `client.models.list()`
 
-OpenAI, Hugging Face and xAI use `_send_openai_style()` for common request handling; Gemini and Claude have their own payload formats.
+`send_request()` builds the backend-specific payload (text, images, videos, documents) and dispatches to the `send_<backend>()` function; both the normal and the frame-by-frame path use it. OpenAI, Hugging Face and xAI use `_send_openai_style()` for common request handling; Gemini and Claude have their own payload formats.
 
 Default models per backend live in `DEFAULT_MODELS`; Hugging Face has none and requires `-m`.
 
@@ -195,7 +196,7 @@ Missing dependencies trigger informative warnings; features degrade gracefully.
 
 ```
 clair/
-├── clair.py                        # Main application (~1832 lines)
+├── clair.py                        # Main application (~1840 lines)
 ├── requirements.txt                # Core dependencies
 ├── requirements-optional.txt       # Optional extras (previews, extraction, video)
 ├── README.md                       # User documentation (English)

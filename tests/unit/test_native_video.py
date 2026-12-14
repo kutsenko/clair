@@ -23,9 +23,9 @@ def no_frames(monkeypatch):
 
     def fake_extract(*args, **kwargs):
         calls.append(args)
-        return ["frame1"]
+        return [("frame1", 0.0)], 1.0
 
-    monkeypatch.setattr(clair, "extract_video_frames_b64", fake_extract)
+    monkeypatch.setattr(clair, "extract_video_frames", fake_extract)
     return calls
 
 
