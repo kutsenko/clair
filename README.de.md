@@ -162,7 +162,7 @@ python clair.py --list-models claude
 | `--video-max-frames N` | Maximale Anzahl Frames pro Video (Standard 8) |
 | `--video-width N` | Frames auf diese Breite skalieren, `0` = aus (Standard 640) |
 | `--video-mode {frames,native}` | `frames` (Standard) extrahiert Einzelbilder; `native` sendet die ganze Videodatei (siehe unten) |
-| `--frame-by-frame` | Jedes Bild bzw. jeden Videoframe einzeln beschreiben lassen und die Beschreibungen zu einer zusammenhängenden Antwort verbinden (siehe unten) |
+| `--describe-and-combine` | Jedes Bild bzw. jeden Videoframe einzeln beschreiben lassen und die Notizen zu einer Schilderung der Handlung verbinden (siehe unten). Alter Name: `--frame-by-frame` |
 | `-v, --verbose` | Mehr Ausgaben (`-v` = INFO, `-vv` = DEBUG) |
 | `--debug` | Wie `-vv` |
 
@@ -187,16 +187,18 @@ chronologischer Reihenfolge. Der Prompt nennt dem Modell die Länge des Videos
 und den Zeitpunkt jedes Frames, damit es die Szene als zusammenhängenden Ablauf
 beschreiben kann.
 
-**`--frame-by-frame`** ist für Modelle gedacht, die nur ein Bild pro Anfrage
-annehmen. Es arbeitet in zwei Schritten:
+**`--describe-and-combine`** ist für Modelle gedacht, die nur ein Bild pro
+Anfrage annehmen. Es arbeitet in zwei Schritten:
 
 1. Jedes Bild bzw. jeder Frame wird einzeln gesendet, mit seiner Position
-   beschriftet (z. B. *„frame 2 of 4 of video 'clip.mp4' at 1.3 s“*), und das
-   Modell beschreibt nur, was darauf zu sehen ist.
-2. Eine abschließende Anfrage ohne Bilder gibt dem Modell alle Beschreibungen
-   in der richtigen Reihenfolge und bittet um eine zusammenhängende Antwort auf
-   deinen Prompt: was passiert, wie sich Dinge bewegen oder verändern und in
-   welcher Reihenfolge.
+   beschriftet (z. B. *„frame 2 of 4 of video 'clip.mp4' at 1.3 s“*). Das erste
+   wird kurz beschrieben, jedes weitere nur noch durch das, **was sich seit dem
+   vorigen Bild geändert hat**. So folgen die Notizen der Handlung, statt
+   dieselbe Szene immer wieder zu beschreiben.
+2. Eine abschließende Anfrage ohne Bilder macht aus diesen Notizen eine Antwort
+   auf deinen Prompt. Die Handlung steht im Mittelpunkt: die Szene in höchstens
+   einem Satz, dann was sich bewegt oder verändert und in welcher Reihenfolge,
+   ohne Wiederholungen und ohne abschließende Zusammenfassung.
 
 Ausgegeben (und mit `-o` gespeichert) wird nur die zusammengefasste Antwort.
 Mit `-v` erscheinen die Beschreibungen der einzelnen Frames auf stderr. Bei N
@@ -221,7 +223,10 @@ python clair.py -p "Was passiert in diesem Video?" -f clip.mp4 \
   --video-mode native
 ```
 
-`--video-mode native` lässt sich nicht mit `--frame-by-frame` kombinieren.
+`--video-mode native` lässt sich nicht mit `--describe-and-combine` kombinieren.
+
+Der alte Optionsname `--frame-by-frame` funktioniert weiter, gibt aber einen
+Hinweis aus, dass er veraltet ist.
 
 ## Entwicklung
 

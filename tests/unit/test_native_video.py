@@ -97,16 +97,16 @@ def test_ollama_falls_back_to_frames_with_warning(
     assert "does not accept video files" in capsys.readouterr().err
 
 
-def test_native_with_frame_by_frame_is_rejected(monkeypatch, video, capsys):
+def test_native_with_describe_and_combine_is_rejected(monkeypatch, video, capsys):
     monkeypatch.setenv("GEMINI_API_KEY", "key")
     with pytest.raises(SystemExit) as exc:
         _run(
             monkeypatch,
             *("-p", "x", "-f", str(video), "-b", "gemini"),
-            *("--video-mode", "native", "--frame-by-frame"),
+            *("--video-mode", "native", "--describe-and-combine"),
         )
     assert exc.value.code == 1
-    assert "--frame-by-frame" in capsys.readouterr().err
+    assert "--describe-and-combine" in capsys.readouterr().err
 
 
 def test_gemini_large_video_warns(monkeypatch, tmp_path, no_frames, caplog):

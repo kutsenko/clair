@@ -1076,7 +1076,9 @@ def describe_video_frames(
         when = ""
     return (
         f"Video '{name}'{length}: {len(frames)} frames are attached as images in"
-        f" chronological order{when}. Treat them as one continuous scene."
+        f" chronological order{when}. Treat them as one continuous scene: describe"
+        " the action and what changes over time, mention the unchanging"
+        " setting only once, and do not repeat yourself or end with a summary."
     )
 
 
@@ -1155,24 +1157,44 @@ def send_request(
     )
 
 
-FRAME_PROMPT = (
+# Step 1 of --describe-and-combine, first image: a short inventory of the scene.
+FIRST_IMAGE_PROMPT = (
     "You are looking at one still image: {label} (image {index} of {total}).\n"
-    "Describe precisely what is visible in this single image: objects, people,"
-    " their positions in the picture, colors, text, and anything else that"
-    " matters for the task below. Describe only this image. Do not guess what"
-    " happens before or after it and do not claim to see other images.\n\n"
+    "Write brief notes on what it shows: first the setting in one short"
+    " sentence, then the people or objects that matter for the task below,"
+    " with their position in the picture, what they look like and what they"
+    " are doing. Keep it under 80 words. Describe only this image; do not"
+    " guess what happens before or after it.\n\n"
     "Task: {task}"
 )
 
+# Step 1, every later image: only what differs from the image before it, so
+# the static setting is not described again and again.
+NEXT_IMAGE_PROMPT = (
+    "You are looking at one still image: {label} (image {index} of {total}).\n"
+    "This is how the previous image ({previous_label}) was described:\n"
+    "{previous}\n\n"
+    "Compare this image with that description and note only what is different"
+    " now: what moved and where to, what appeared or disappeared, what changed"
+    " in appearance, what someone is doing now. Do not repeat anything that is"
+    " unchanged. If nothing relevant changed, answer exactly: No change."
+    " Keep it under 50 words.\n\n"
+    "Task: {task}"
+)
+
+# Step 2: turn the notes into one account of the action.
 SYNTHESIS_PROMPT = (
-    "{total} images were analyzed one at a time. Their descriptions follow in"
-    " chronological order; for video frames, the time stamp is given.\n\n"
+    "Notes on {total} images, in chronological order (for video frames with"
+    " time stamps). The first note describes the scene; each later note lists"
+    " only what changed since the previous image.\n\n"
     "{observations}\n\n"
-    "Using these descriptions, fulfil the request below with one coherent,"
-    " flowing answer about the whole sequence: what happens, how things move or"
-    " change, and in which order. Compare the images to infer motion and change."
-    " Do not describe the images one by one and do not mention that they were"
-    " analyzed separately.\n\n"
+    "Fulfil the request below by telling what happens as one continuous"
+    " account. Introduce the setting in at most one sentence, then put the"
+    " action at the centre: what moves or changes, how, and in which order."
+    " Mention every unchanging detail at most once. Do not go through the"
+    " images one by one, do not repeat yourself, do not end with a summary of"
+    " what you already said, and do not mention the notes or the images."
+    " Be concise unless the request asks for detail.\n\n"
     "Request:\n{task}"
 )
 
@@ -1184,29 +1206,45 @@ def describe_images_one_by_one(
     labels: List[str],
     documents: Optional[List[dict]] = None,
 ) -> str:
-    """Analyze each image in its own request, then merge the findings.
+    """Describe each image in its own request, then combine the notes.
 
-    For models that accept only one image per request. Each image is
-    described on its own (quietly, logged at INFO level with -v); a final
-    text-only request turns the descriptions into one answer, which is the
-    only thing printed.
+    For models that accept only one image per request. The first image is
+    described briefly; each later one only by what changed since the image
+    before it, so the notes follow the action instead of repeating the scene.
+    The notes are logged at INFO level (-v); a final text-only request turns
+    them into one answer, which is the only thing printed.
     """
     total = len(images)
-    LOG.info("Frame-by-frame mode: describing %d images one at a time", total)
+    LOG.info("Describe-and-combine: describing %d images one at a time", total)
     observations: List[str] = []
+    previous = previous_label = ""
     for index, (image, label) in enumerate(zip(images, labels), start=1):
-        prompt = FRAME_PROMPT.format(
-            label=label, index=index, total=total, task=args.prompt or ""
-        )
+        if index == 1:
+            prompt = FIRST_IMAGE_PROMPT.format(
+                label=label, index=index, total=total, task=args.prompt or ""
+            )
+        else:
+            prompt = NEXT_IMAGE_PROMPT.format(
+                label=label,
+                index=index,
+                total=total,
+                previous_label=previous_label,
+                previous=previous,
+                task=args.prompt or "",
+            )
         with contextlib.redirect_stdout(io.StringIO()):
             description = send_request(args, prompt, [image], stream=False).strip()
         LOG.info("Image %d/%d (%s): %s", index, total, label, description)
         observations.append(f"{index}. {label}: {description}")
+        # Chain on the last image that actually changed something, so a run
+        # of "No change" still compares against a real description.
+        if description.rstrip(".").lower() != "no change":
+            previous, previous_label = description, label
 
     synthesis = SYNTHESIS_PROMPT.format(
         total=total, observations="\n".join(observations), task=user_content
     )
-    LOG.info("Frame-by-frame mode: combining %d descriptions", total)
+    LOG.info("Describe-and-combine: combining %d notes", total)
     return send_request(args, synthesis, [], documents=documents)
 
 
@@ -1490,7 +1528,7 @@ def process_single(args) -> None:
 
     user_content = build_user_content(args.prompt, text_attachments, video_notes)
 
-    if args.frame_by_frame and images_b64:
+    if args.describe_and_combine and images_b64:
         labels = [image_labels.get(i, f"image {i + 1}") for i in range(len(images_b64))]
         response = describe_images_one_by_one(
             args, user_content, images_b64, labels, document_attachments
@@ -1604,13 +1642,21 @@ def main():
         ),
     )
     parser.add_argument(
-        "--frame-by-frame",
+        "--describe-and-combine",
         action="store_true",
         help=(
             "For models that accept only one image per request: describe each"
-            " image/video frame in its own request, then combine the"
-            " descriptions into one coherent answer (per-image notes with -v)"
+            " image/video frame in its own request (later ones only by what"
+            " changed), then combine the notes into one account of the action"
+            " (per-image notes with -v)"
         ),
+    )
+    # Old name of --describe-and-combine, kept so existing scripts keep working.
+    parser.add_argument(
+        "--frame-by-frame",
+        action="store_true",
+        dest="frame_by_frame_legacy",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "-o",
@@ -1638,6 +1684,13 @@ def main():
     if args.debug:
         args.verbose = max(args.verbose, 2)
     setup_logging(args.verbose)
+
+    if args.frame_by_frame_legacy:
+        print(
+            "[WARN] --frame-by-frame is deprecated; use --describe-and-combine.",
+            file=sys.stderr,
+        )
+        args.describe_and_combine = True
 
     if args.list_models:
         backend = args.list_models
@@ -1765,10 +1818,12 @@ def main():
         args.api_key = None
 
     if args.video_mode == "native":
-        if args.frame_by_frame:
-            LOG.error("--video-mode native cannot be combined with --frame-by-frame.")
+        if args.describe_and_combine:
+            LOG.error(
+                "--video-mode native cannot be combined with --describe-and-combine."
+            )
             print(
-                "[ERROR] --video-mode native cannot be combined with --frame-by-frame.",
+                "[ERROR] --video-mode native cannot be combined with --describe-and-combine.",
                 file=sys.stderr,
             )
             sys.exit(1)
