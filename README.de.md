@@ -161,6 +161,7 @@ python clair.py --list-models claude
 | `--max-chars N` | Maximale Zeichen pro Textdatei vor dem Kürzen (Standard 200000) |
 | `--video-max-frames N` | Maximale Anzahl Frames pro Video (Standard 8) |
 | `--video-width N` | Frames auf diese Breite skalieren, `0` = aus (Standard 640) |
+| `--video-mode {frames,native}` | `frames` (Standard) extrahiert Einzelbilder; `native` sendet die ganze Videodatei (siehe unten) |
 | `--frame-by-frame` | Jedes Bild bzw. jeden Videoframe einzeln senden und die Antworten zusammenfügen |
 | `-v, --verbose` | Mehr Ausgaben (`-v` = INFO, `-vv` = DEBUG) |
 | `--debug` | Wie `-vv` |
@@ -180,8 +181,29 @@ Dokument als Binärdaten mit einem Hinweis angehängt, wie sich Vorschauen
 aktivieren lassen. Mit `--extract-text` wird stattdessen der Dokumenttext
 eingebettet: `pypdf` für PDFs, `python-docx` für DOCX-Dateien.
 
-Videoframes aus MP4-Dateien werden als Bilder gesendet. Für Modelle, die nur ein
-Bild pro Anfrage annehmen, ergänze `--frame-by-frame`.
+Videos (`.mp4`, `.mov`, `.webm`) werden standardmäßig als extrahierte Frames
+gesendet. Für Modelle, die nur ein Bild pro Anfrage annehmen, ergänze
+`--frame-by-frame`.
+
+Mit `--video-mode native` wird stattdessen die ganze Videodatei gesendet. So
+sieht das Modell Bewegung und zeitlichen Ablauf, nicht nur einige Standbilder:
+
+| Backend | Natives Video |
+|---------|---------------|
+| `gemini` | ✅ als `inline_data` (Anfragen unter ca. 20 MB halten; bei größeren Videos kommt eine Warnung) |
+| `openai`, `huggingface`, `xai` | als OpenAI-kompatibler `video_url`-Part. Das funktioniert mit Servern, die das unterstützen, z. B. [vLLM](https://docs.vllm.ai/) mit Qwen-VL-Modellen. Die gehosteten APIs von OpenAI, xAI und Hugging Face dokumentieren derzeit nur Bildeingabe. |
+| `ollama`, `claude` | ❌ diese APIs nehmen nur Bilder an; clair warnt und extrahiert stattdessen Frames |
+
+Beispiel mit einem Qwen-Multimodalmodell auf einem vLLM-Server:
+
+```bash
+export OPENAI_API_KEY=dummy   # vLLM akzeptiert jeden Schlüssel
+python clair.py -p "Was passiert in diesem Video?" -f clip.mp4 \
+  -b openai --host http://mein-vllm-server:8000 -m Qwen/Qwen3-VL-8B-Instruct \
+  --video-mode native
+```
+
+`--video-mode native` lässt sich nicht mit `--frame-by-frame` kombinieren.
 
 ## Entwicklung
 

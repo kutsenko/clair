@@ -159,6 +159,7 @@ python clair.py --list-models claude
 | `--max-chars N` | Maximum characters per text file before truncation (default 200000) |
 | `--video-max-frames N` | Maximum frames extracted per video (default 8) |
 | `--video-width N` | Resize video frames to this width, `0` = off (default 640) |
+| `--video-mode {frames,native}` | `frames` (default) extracts still images; `native` sends the whole video file (see below) |
 | `--frame-by-frame` | Send each image or video frame in its own request and join the answers |
 | `-v, --verbose` | More logging (`-v` = INFO, `-vv` = DEBUG) |
 | `--debug` | Same as `-vv` |
@@ -178,8 +179,28 @@ is attached as binary data with a note on how to enable previews. Use
 `--extract-text` to embed the document text instead, using `pypdf` for PDFs and
 `python-docx` for DOCX files.
 
-Video frames from MP4 files are sent as images. For models that accept only
-one image per request, add `--frame-by-frame`.
+Videos (`.mp4`, `.mov`, `.webm`) are sent as extracted frames by default.
+For models that accept only one image per request, add `--frame-by-frame`.
+
+With `--video-mode native`, the whole video file is sent instead, so the model
+sees motion and timing and not only a few still images:
+
+| Backend | Native video |
+|---------|--------------|
+| `gemini` | ✅ as `inline_data` (keep requests under ~20 MB; larger videos trigger a warning) |
+| `openai`, `huggingface`, `xai` | sent as an OpenAI-compatible `video_url` part. This works with servers that support it, such as [vLLM](https://docs.vllm.ai/) with Qwen-VL models. The hosted OpenAI, xAI and Hugging Face APIs currently document image input only. |
+| `ollama`, `claude` | ❌ these APIs accept images only, so clair warns and extracts frames instead |
+
+Example with a Qwen multimodal model served by vLLM:
+
+```bash
+export OPENAI_API_KEY=dummy   # vLLM accepts any key
+python clair.py -p "What happens in this video?" -f clip.mp4 \
+  -b openai --host http://my-vllm-server:8000 -m Qwen/Qwen3-VL-8B-Instruct \
+  --video-mode native
+```
+
+`--video-mode native` cannot be combined with `--frame-by-frame`.
 
 ## Development
 

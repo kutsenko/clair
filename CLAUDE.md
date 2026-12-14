@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **CLAIR (AI CLI Tools)** is a unified command-line gateway for interacting with multiple AI/LLM backends (Ollama, OpenAI, Hugging Face, xAI/Grok, Google Gemini, Anthropic Claude). It enables users to send prompts with attachments (text files, images, videos, PDFs, DOCX documents) to different AI models with intelligent content processing and format handling.
 
-The entire application is contained in a single **~1761-line `clair.py` file** organized into logical sections for maintainability.
+The entire application is contained in a single **~1832-line `clair.py` file** organized into logical sections for maintainability.
 
 ## Common Commands
 
@@ -110,9 +110,9 @@ The application intelligently handles different file types:
    - Detected via extension and MIME type
    - Base64-encoded for backend transmission
 
-3. **Videos** (MP4):
-   - Frame extraction via `extract_video_frames_b64()` (requires `opencv-python`)
-   - For models that only accept images: `--frame-by-frame` mode sends frames individually
+3. **Videos** (MP4, MOV, WebM), handled by the `add_video()` helper in `process_single()`:
+   - **Default (`--video-mode frames`)**: Frame extraction via `extract_video_frames_b64()` (requires `opencv-python`); `--frame-by-frame` sends frames individually
+   - **`--video-mode native`**: Whole file base64-encoded into `videos_b64`, sent as Gemini `inline_data` or OpenAI-compatible `video_url` part (for `NATIVE_VIDEO_BACKENDS`; e.g. vLLM with Qwen-VL). Ollama and Claude fall back to frames with a warning. Not combinable with `--frame-by-frame`
 
 4. **PDFs**:
    - **Default**: Render to PNG previews via `convert_pdf_blob_to_image_previews()` (requires `pypdfium2` + `Pillow`)
@@ -195,7 +195,7 @@ Missing dependencies trigger informative warnings; features degrade gracefully.
 
 ```
 clair/
-├── clair.py                        # Main application (~1761 lines)
+├── clair.py                        # Main application (~1832 lines)
 ├── requirements.txt                # Core dependencies
 ├── requirements-optional.txt       # Optional extras (previews, extraction, video)
 ├── README.md                       # User documentation (English)
@@ -208,6 +208,7 @@ clair/
 │   ├── unit/                       # Unit tests
 │   │   ├── test_backend_selection.py
 │   │   ├── test_claude_backend.py
+│   │   ├── test_native_video.py
 │   │   ├── test_optional_imports.py
 │   │   ├── test_text_extraction_flag.py
 │   │   ├── test_frame_by_frame.py

@@ -414,7 +414,17 @@ DEFAULT_MODELS = {
     "claude": "claude-opus-5-5",
 }
 
-VIDEO_EXT = {".mp4"}  # extend as needed: .mov, .mkv ...
+VIDEO_EXT = {".mp4", ".mov", ".webm"}  # extend as needed: .mkv ...
+
+# Backends whose APIs can take a whole video file (--video-mode native).
+# Gemini uses inline_data; the OpenAI-compatible backends send a "video_url"
+# content part, which servers such as vLLM (e.g. Qwen-VL models) understand.
+# Ollama and Claude only accept images, so they always get extracted frames.
+NATIVE_VIDEO_BACKENDS = {"gemini", "openai", "huggingface", "xai"}
+
+# Gemini rejects inline requests above roughly 20 MB; larger videos need the
+# File API, which clair does not use. Base64 adds about a third on top.
+GEMINI_INLINE_VIDEO_LIMIT = 20 * 1024 * 1024
 IMAGE_MIME_PREFIXES = ("image/",)
 
 
@@ -487,7 +497,11 @@ def build_user_content(
     return "\n".join(parts)
 
 
-def build_gemini_contents(text: str, images: List[Tuple[str, str]]) -> List[dict]:
+def build_gemini_contents(
+    text: str,
+    images: List[Tuple[str, str]],
+    videos: Optional[List[Tuple[str, str]]] = None,
+) -> List[dict]:
     parts: List[dict] = []
     if text:
         parts.append({"text": text})
@@ -495,7 +509,23 @@ def build_gemini_contents(text: str, images: List[Tuple[str, str]]) -> List[dict
         parts.append(
             {"inline_data": {"mime_type": _ensure_image_mime(mime), "data": b64}}
         )
+    for b64, mime in videos or []:
+        parts.append({"inline_data": {"mime_type": mime, "data": b64}})
     return [{"role": "user", "parts": parts or [{"text": ""}]}]
+
+
+def video_mime(name: str) -> str:
+    """Return the video MIME type for a file name (default video/mp4)."""
+    mime, _ = mimetypes.guess_type(name)
+    return mime if mime and mime.startswith("video/") else "video/mp4"
+
+
+def use_native_video(args) -> bool:
+    """Whether videos are sent as whole files instead of extracted frames."""
+    return (
+        getattr(args, "video_mode", "frames") == "native"
+        and args.backend in NATIVE_VIDEO_BACKENDS
+    )
 
 
 # ------------------------- HTTP + Endpoint-Fallback -----------------------
@@ -1005,9 +1035,44 @@ def list_claude_models(base_url: str, api_key: str) -> None:
 
 def process_single(args) -> None:
     images_b64: List[Tuple[str, str]] = []
+    videos_b64: List[Tuple[str, str]] = []
     text_attachments: List[Tuple[str, str]] = []
     video_notes: List[str] = []
     document_attachments: List[dict] = []
+
+    def add_video(path: str, name: str) -> None:
+        """Attach a video natively or as extracted frames, per --video-mode."""
+        if use_native_video(args):
+            with open(path, "rb") as fh:
+                blob = fh.read()
+            if args.backend == "gemini" and len(blob) > GEMINI_INLINE_VIDEO_LIMIT:
+                LOG.warning(
+                    "Video '%s' is %d bytes; Gemini may reject inline videos above"
+                    " ~20 MB.",
+                    name,
+                    len(blob),
+                )
+            videos_b64.append(
+                (base64.b64encode(blob).decode("ascii"), video_mime(name))
+            )
+            LOG.info("Attached video natively: %s (%d bytes)", name, len(blob))
+            return
+        frames = extract_video_frames_b64(
+            path,
+            max_frames=max(1, args.video_max_frames),
+            target_width=args.video_width if args.video_width > 0 else None,
+        )
+        if frames:
+            images_b64.extend((frame, "image/png") for frame in frames)
+            video_notes.append(
+                f"Extracted {len(frames)} frames from '{name}' "
+                f"(width ~{args.video_width if args.video_width > 0 else 'original'} px)."
+            )
+        else:
+            video_notes.append(
+                f"Video '{name}' could not be processed "
+                f"(maybe run 'pip install opencv-python')."
+            )
 
     def record_document_attachment(
         name: str, data: bytes, mime_type: Optional[str]
@@ -1113,22 +1178,7 @@ def process_single(args) -> None:
                 with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
                     tmp.write(resp.content)
                     tmp.flush()
-                    frames = extract_video_frames_b64(
-                        tmp.name,
-                        max_frames=max(1, args.video_max_frames),
-                        target_width=args.video_width if args.video_width > 0 else None,
-                    )
-                if frames:
-                    images_b64.extend((frame, "image/png") for frame in frames)
-                    note = (
-                        f"Extracted {len(frames)} frames from '{name}' "
-                        f"(width ~{args.video_width if args.video_width > 0 else 'original'} px)."
-                    )
-                    video_notes.append(note)
-                else:
-                    video_notes.append(
-                        f"Video '{name}' could not be processed (maybe run 'pip install opencv-python')."
-                    )
+                    add_video(tmp.name, name if "." in name else name + suffix)
                 LOG.info("Fetched video URL: %s (%d bytes)", url, len(resp.content))
                 continue
 
@@ -1196,23 +1246,7 @@ def process_single(args) -> None:
             continue
 
         if is_video(path):
-            frames = extract_video_frames_b64(
-                path,
-                max_frames=max(1, args.video_max_frames),
-                target_width=args.video_width if args.video_width > 0 else None,
-            )
-            if frames:
-                images_b64.extend((frame, "image/png") for frame in frames)
-                note = (
-                    f"Extracted {len(frames)} frames from '{os.path.basename(path)}' "
-                    f"(width ~{args.video_width if args.video_width > 0 else 'original'} px)."
-                )
-                video_notes.append(note)
-            else:
-                video_notes.append(
-                    f"Video '{os.path.basename(path)}' could not be processed "
-                    f"(maybe run 'pip install opencv-python')."
-                )
+            add_video(path, os.path.basename(path))
             continue
 
         _, ext = os.path.splitext(path)
@@ -1367,6 +1401,7 @@ def process_single(args) -> None:
                 "contents": build_gemini_contents(
                     user_content,
                     [(b64, _ensure_image_mime(mime)) for b64, mime in images_b64],
+                    videos_b64,
                 )
             }
             response = send_gemini(
@@ -1385,6 +1420,13 @@ def process_single(args) -> None:
                         "image_url": {
                             "url": f"data:{_ensure_image_mime(mime)};base64,{b64}"
                         },
+                    }
+                )
+            for b64, mime in videos_b64:
+                content_parts.append(
+                    {
+                        "type": "video_url",
+                        "video_url": {"url": f"data:{mime};base64,{b64}"},
                     }
                 )
             payload = {
@@ -1548,6 +1590,16 @@ def main():
         "--video-width", type=int, default=640, help="Width to resize frames (0=off)"
     )
     parser.add_argument(
+        "--video-mode",
+        choices=["frames", "native"],
+        default="frames",
+        help=(
+            "How videos are sent: 'frames' extracts still images (default);"
+            " 'native' sends the whole file to backends that accept video"
+            " (gemini, and OpenAI-compatible servers such as vLLM)"
+        ),
+    )
+    parser.add_argument(
         "--frame-by-frame",
         action="store_true",
         help="Send images/video frames individually and join responses",
@@ -1703,6 +1755,25 @@ def main():
             sys.exit(1)
     else:
         args.api_key = None
+
+    if args.video_mode == "native":
+        if args.frame_by_frame:
+            LOG.error("--video-mode native cannot be combined with --frame-by-frame.")
+            print(
+                "[ERROR] --video-mode native cannot be combined with --frame-by-frame.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if args.backend not in NATIVE_VIDEO_BACKENDS:
+            LOG.warning(
+                "Backend '%s' does not accept video files; extracting frames instead.",
+                args.backend,
+            )
+            print(
+                f"[WARN] Backend '{args.backend}' does not accept video files;"
+                " extracting frames instead.",
+                file=sys.stderr,
+            )
 
     if not args.model:
         args.model = DEFAULT_MODELS.get(args.backend)
