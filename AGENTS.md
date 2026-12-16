@@ -15,7 +15,7 @@ This repository implements a command-line interface (CLI) that can interact with
 - Write all documentation, comments, identifiers, and other artifacts in English.
 
 ## Testing
-- Run `python clair.py -p "Hello"` as a smoke test after changes that affect the CLI.
+- Run `clair -p "Hello"` as a smoke test after changes that affect the CLI.
 - Execute the automated test suite with `pytest` before committing; this step is mandatory for every code change.
 - Ensure unit and integration tests cover as many realistic use cases as possible to maintain strong coverage.
 - When adding a new backend, add corresponding tests under `tests/` and document new CLI options.

@@ -1556,6 +1556,7 @@ def process_single(args) -> None:
 
 def main():
     parser = argparse.ArgumentParser(
+        prog="clair",
         description="Send a prompt plus files (including MP4) to AI backends."
     )
     parser.add_argument(

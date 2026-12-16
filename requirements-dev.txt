@@ -1,0 +1,2 @@
+# Needed to run the test suite.
+pytest>=8.0

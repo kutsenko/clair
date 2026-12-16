@@ -9,55 +9,62 @@ Anthropic Claude.
 
 ## Installation
 
-### Prerequisites
+You need Python 3.11 or later. After installation, the command `clair` is
+available in every directory, without activating a virtual environment.
 
-- Python 3.11 or later
-- The built-in `venv` module (or [virtualenv](https://virtualenv.pypa.io/))
+### Recommended: pipx
 
-### Create and activate a virtual environment
+[pipx](https://pipx.pypa.io/) installs clair into its own environment and puts
+the command on your `PATH`.
 
-**Linux / macOS**
+**Linux / macOS** (install pipx with your package manager, e.g.
+`sudo apt install pipx` or `brew install pipx`)
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+pipx ensurepath
+pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+py -m pip install --user pipx
+py -m pipx ensurepath
+py -m pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 ```
 
-**Windows (cmd.exe)**
+Open a new terminal afterwards so that the changed `PATH` takes effect, then
+check the installation with `clair --help`.
 
-```bat
+From a local checkout, use `pipx install ".[all]"`. To update, run the same
+install command again with `--force`. To remove clair, run `pipx uninstall clair`.
+
+### Alternative: virtual environment
+
+In a checkout of this repository. `clair` is then only available while the
+environment is active.
+
+```bash
+# Linux / macOS
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install ".[all]"
+```
+
+```powershell
+# Windows PowerShell
 py -m venv .venv
-.venv\Scripts\activate.bat
+.\.venv\Scripts\Activate.ps1
+python -m pip install ".[all]"
 ```
 
 If PowerShell refuses to run `Activate.ps1`, allow local scripts once with
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-> **Use `python` inside the virtual environment.** A Windows venv only contains
-> `python.exe`, not `python3.exe`, so `python3` would start a different
-> interpreter, or the Microsoft Store placeholder. `python` works on every
-> platform once the environment is active. All commands below use it.
-
-### Install dependencies
-
-```bash
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Always upgrade pip with `python -m pip`. On Windows, `pip install --upgrade pip`
-fails with *"To modify pip, please run …\python.exe -m pip install --upgrade pip"*.
-
 ### Optional dependencies
 
-Install these extras when you need richer file handling:
+`[all]` in the commands above includes the extras for richer file handling.
+Leave it out for a minimal installation. The extras are:
 
 - `pypdf` – used with `--extract-text` to pull PDF text into the prompt.
 - `python-docx` – used with `--extract-text` to include DOCX paragraph text.
@@ -65,12 +72,6 @@ Install these extras when you need richer file handling:
   backends when `--extract-text` is **not** given.
 - `Pillow` (alone) – renders DOCX snapshots as images when skipping text extraction.
 - `opencv-python` – extracts PNG frames from MP4 videos.
-
-Install all of them with:
-
-```bash
-python -m pip install -r requirements-optional.txt
-```
 
 Missing extras do not break the CLI. The affected feature logs a warning and
 the file is attached in a simpler form.
@@ -114,30 +115,30 @@ $env:OLLAMA_HOST = "http://my-ollama-server:11434"
 ## Usage
 
 ```bash
-python clair.py -p "Hello" [-f path/to/file | -d path/to/dir | --url https://example.com] [-o [output.txt]] [-b backend] [-m model]
+clair -p "Hello" [-f path/to/file | -d path/to/dir | --url https://example.com] [-o [output.txt]] [-b backend] [-m model]
 ```
 
 Examples:
 
 ```bash
 # Simple prompt to the default backend (Ollama)
-python clair.py -p "Hello"
+clair -p "Hello"
 
 # Analyze a file with OpenAI
-python clair.py -p "Analyze this" -f path/to/file -b openai
+clair -p "Analyze this" -f path/to/file -b openai
 
 # Describe an image with Claude and stream the answer
-python clair.py -p "What is in this picture?" -f photo.png -b claude --stream
+clair -p "What is in this picture?" -f photo.png -b claude --stream
 
 # Summarize a web page with Gemini
-python clair.py -p "Summarize" --url https://example.com -b gemini
+clair -p "Summarize" --url https://example.com -b gemini
 
 # Review every file in a directory, writing answers to output_dir
-python clair.py -p "Review this file" -d path/to/directory -o output_dir
+clair -p "Review this file" -d path/to/directory -o output_dir
 
 # List the models available on a backend
-python clair.py --list-models ollama
-python clair.py --list-models claude
+clair --list-models ollama
+clair --list-models claude
 ```
 
 ### Options
@@ -215,7 +216,7 @@ Example with a Qwen multimodal model served by vLLM:
 
 ```bash
 export OPENAI_API_KEY=dummy   # vLLM accepts any key
-python clair.py -p "What happens in this video?" -f clip.mp4 \
+clair -p "What happens in this video?" -f clip.mp4 \
   -b openai --host http://my-vllm-server:8000 -m Qwen/Qwen3-VL-8B-Instruct \
   --video-mode native
 ```
@@ -228,9 +229,9 @@ warning.
 ## Development
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-optional.txt
+python -m pip install -e ".[all,dev]"  # in an active virtual environment
 python -m pytest           # run the test suite
-python clair.py -p "Hello" # smoke test (needs a reachable Ollama server)
+clair -p "Hello" # smoke test (needs a reachable Ollama server)
 ```
 
 Format with `black` and lint with `ruff`. See [AGENTS.md](AGENTS.md) for

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **CLAIR (AI CLI Tools)** is a unified command-line gateway for interacting with multiple AI/LLM backends (Ollama, OpenAI, Hugging Face, xAI/Grok, Google Gemini, Anthropic Claude). It enables users to send prompts with attachments (text files, images, videos, PDFs, DOCX documents) to different AI models with intelligent content processing and format handling.
 
-The entire application is contained in a single **~1894-line `clair.py` file** organized into logical sections for maintainability.
+The entire application is contained in a single **~1896-line `clair.py` file** organized into logical sections for maintainability.
 
 ## Common Commands
 
@@ -20,38 +20,36 @@ source .venv/bin/activate  # On Windows: .\.venv\Scripts\Activate.ps1
 
 # Install dependencies
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-
-# Install optional dependencies for document/video processing
-python -m pip install -r requirements-optional.txt
+# Editable install: provides the `clair` command, optional extras and pytest
+python -m pip install -e ".[all,dev]"
 ```
 
 ### Running the Application
 
 ```bash
 # Basic usage: send prompt to default backend (Ollama)
-python clair.py -p "Hello"
+clair -p "Hello"
 
 # With file attachment and specific backend
-python clair.py -p "Analyze this" -f path/to/file -b openai
+clair -p "Analyze this" -f path/to/file -b openai
 
 # Process entire directory recursively
-python clair.py -p "Review all files" -d path/to/directory -o output_dir
+clair -p "Review all files" -d path/to/directory -o output_dir
 
 # Fetch and process content from URL
-python clair.py -p "Summarize" --url https://example.com -b gemini
+clair -p "Summarize" --url https://example.com -b gemini
 
 # List available models for a backend
-python clair.py --list-models openai
-python clair.py --list-models claude
-python clair.py --list-models ollama
+clair --list-models openai
+clair --list-models claude
+clair --list-models ollama
 ```
 
 ### Testing
 
 ```bash
 # Run the smoke test (mandatory before committing)
-python clair.py -p "Hello"
+clair -p "Hello"
 
 # Run all automated tests
 pytest
@@ -196,9 +194,11 @@ Missing dependencies trigger informative warnings; features degrade gracefully.
 
 ```
 clair/
-├── clair.py                        # Main application (~1894 lines)
+├── clair.py                        # Main application (~1896 lines)
+├── pyproject.toml                  # Packaging; entry point `clair = "clair:main"`, reads the requirements files
 ├── requirements.txt                # Core dependencies
-├── requirements-optional.txt       # Optional extras (previews, extraction, video)
+├── requirements-optional.txt       # Extra `all` (previews, extraction, video)
+├── requirements-dev.txt            # Extra `dev` (pytest)
 ├── README.md                       # User documentation (English)
 ├── README.de.md                    # User documentation (German)
 ├── AGENTS.md                       # Developer guidelines
@@ -269,7 +269,7 @@ The `clair.py` file is organized into these logical sections:
    - Document with English comments and docstrings
 
 5. **Testing Requirements**:
-   - Run smoke test: `python clair.py -p "Hello"`
+   - Run smoke test: `clair -p "Hello"`
    - Run full test suite: `pytest`
    - Ensure tests pass before committing
    - Add tests for new backends, content types, or features

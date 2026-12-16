@@ -9,57 +9,63 @@ MP4-Videos, PDFs, DOCX-Dokumente und URLs.
 
 ## Installation
 
-### Voraussetzungen
+Du brauchst Python 3.11 oder höher. Nach der Installation steht der Befehl
+`clair` in jedem Ordner bereit, ohne dass eine virtuelle Umgebung aktiv sein muss.
 
-- Python 3.11 oder höher
-- Das integrierte Modul `venv` (oder [virtualenv](https://virtualenv.pypa.io/))
+### Empfohlen: pipx
 
-### Virtuelle Umgebung erstellen und aktivieren
+[pipx](https://pipx.pypa.io/) installiert clair in eine eigene Umgebung und legt
+den Befehl in den `PATH`.
 
-**Linux / macOS**
+**Linux / macOS** (pipx über den Paketmanager installieren, z. B.
+`sudo apt install pipx` oder `brew install pipx`)
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+pipx ensurepath
+pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+py -m pip install --user pipx
+py -m pipx ensurepath
+py -m pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 ```
 
-**Windows (cmd.exe)**
+Öffne danach ein neues Terminal, damit der geänderte `PATH` wirkt, und prüfe die
+Installation mit `clair --help`.
 
-```bat
+Aus einem lokalen Checkout installierst du mit `pipx install ".[all]"`. Zum
+Aktualisieren führst du denselben Installationsbefehl mit `--force` erneut aus.
+Entfernen lässt sich clair mit `pipx uninstall clair`.
+
+### Alternative: virtuelle Umgebung
+
+In einem Checkout dieses Repositorys. `clair` ist dann nur verfügbar, solange die
+Umgebung aktiv ist.
+
+```bash
+# Linux / macOS
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install ".[all]"
+```
+
+```powershell
+# Windows PowerShell
 py -m venv .venv
-.venv\Scripts\activate.bat
+.\.venv\Scripts\Activate.ps1
+python -m pip install ".[all]"
 ```
 
 Verweigert PowerShell das Ausführen von `Activate.ps1`, erlaube lokale Skripte
 einmalig mit `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-> **In der virtuellen Umgebung `python` verwenden.** Eine Windows-venv enthält
-> nur `python.exe`, kein `python3.exe`. `python3` würde dort einen anderen
-> Interpreter oder den Microsoft-Store-Platzhalter starten. `python` funktioniert
-> in einer aktiven Umgebung auf allen Plattformen. Alle folgenden Befehle
-> verwenden es.
-
-### Abhängigkeiten installieren
-
-```bash
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Aktualisiere pip immer über `python -m pip`. Unter Windows bricht
-`pip install --upgrade pip` mit *„To modify pip, please run …\python.exe -m pip
-install --upgrade pip“* ab.
-
 ### Optionale Abhängigkeiten
 
-Installiere diese Extras, wenn du eine erweiterte Dateiverarbeitung brauchst:
+`[all]` in den Befehlen oben enthält die Extras für die erweiterte
+Dateiverarbeitung. Lass es für eine minimale Installation weg. Die Extras sind:
 
 - `pypdf` – mit `--extract-text`, um PDF-Text in den Prompt zu übernehmen.
 - `python-docx` – mit `--extract-text`, um den Absatztext von DOCX-Dateien einzubinden.
@@ -67,12 +73,6 @@ Installiere diese Extras, wenn du eine erweiterte Dateiverarbeitung brauchst:
   Backends, wenn `--extract-text` **nicht** angegeben ist.
 - `Pillow` (allein) – rendert DOCX-Schnappschüsse als Bilder, wenn keine Textextraktion erfolgt.
 - `opencv-python` – extrahiert PNG-Frames aus MP4-Videos.
-
-Alle auf einmal installieren:
-
-```bash
-python -m pip install -r requirements-optional.txt
-```
 
 Fehlende Extras legen die CLI nicht lahm. Die betroffene Funktion gibt eine
 Warnung aus, und die Datei wird in einfacherer Form angehängt.
@@ -116,30 +116,30 @@ $env:OLLAMA_HOST = "http://mein-ollama-server:11434"
 ## Verwendung
 
 ```bash
-python clair.py -p "Hallo" [-f pfad/zur/datei | -d pfad/zum/ordner | --url https://example.com] [-o [ausgabe.txt]] [-b backend] [-m modell]
+clair -p "Hallo" [-f pfad/zur/datei | -d pfad/zum/ordner | --url https://example.com] [-o [ausgabe.txt]] [-b backend] [-m modell]
 ```
 
 Beispiele:
 
 ```bash
 # Einfacher Prompt an das Standard-Backend (Ollama)
-python clair.py -p "Hallo"
+clair -p "Hallo"
 
 # Datei mit OpenAI analysieren
-python clair.py -p "Analysiere das" -f pfad/zur/datei -b openai
+clair -p "Analysiere das" -f pfad/zur/datei -b openai
 
 # Bild mit Claude beschreiben und die Antwort streamen
-python clair.py -p "Was ist auf dem Bild?" -f foto.png -b claude --stream
+clair -p "Was ist auf dem Bild?" -f foto.png -b claude --stream
 
 # Webseite mit Gemini zusammenfassen
-python clair.py -p "Fasse zusammen" --url https://example.com -b gemini
+clair -p "Fasse zusammen" --url https://example.com -b gemini
 
 # Jede Datei eines Ordners prüfen, Antworten nach ausgabe_ordner schreiben
-python clair.py -p "Prüfe diese Datei" -d pfad/zum/ordner -o ausgabe_ordner
+clair -p "Prüfe diese Datei" -d pfad/zum/ordner -o ausgabe_ordner
 
 # Verfügbare Modelle eines Backends anzeigen
-python clair.py --list-models ollama
-python clair.py --list-models claude
+clair --list-models ollama
+clair --list-models claude
 ```
 
 ### Optionen
@@ -218,7 +218,7 @@ Beispiel mit einem Qwen-Multimodalmodell auf einem vLLM-Server:
 
 ```bash
 export OPENAI_API_KEY=dummy   # vLLM akzeptiert jeden Schlüssel
-python clair.py -p "Was passiert in diesem Video?" -f clip.mp4 \
+clair -p "Was passiert in diesem Video?" -f clip.mp4 \
   -b openai --host http://mein-vllm-server:8000 -m Qwen/Qwen3-VL-8B-Instruct \
   --video-mode native
 ```
@@ -231,9 +231,9 @@ Hinweis aus, dass er veraltet ist.
 ## Entwicklung
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-optional.txt
+python -m pip install -e ".[all,dev]"  # in einer aktiven virtuellen Umgebung
 python -m pytest            # Testsuite ausführen
-python clair.py -p "Hallo"  # Smoke-Test (braucht einen erreichbaren Ollama-Server)
+clair -p "Hallo"  # Smoke-Test (braucht einen erreichbaren Ollama-Server)
 ```
 
 Formatiert wird mit `black`, gelintet mit `ruff`. Hinweise für Beiträge stehen in

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clair"
+version = "1.0.0"
+description = "Send prompts plus files, images, videos and documents to several AI backends"
+readme = "README.md"
+requires-python = ">=3.11"
+license-files = ["LICENSE"]
+dynamic = ["dependencies", "optional-dependencies"]
+
+[project.urls]
+Repository = "https://github.com/kutsenko/clair"
+
+[project.scripts]
+clair = "clair:main"
+
+[tool.setuptools]
+py-modules = ["clair"]
+
+# The requirements files stay the single place where dependencies are listed.
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.dynamic.optional-dependencies]
+all = { file = ["requirements-optional.txt"] }
+dev = { file = ["requirements-dev.txt"] }
