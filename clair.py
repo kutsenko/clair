@@ -21,12 +21,13 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import sys
 import tempfile
 import textwrap
 import time
 from importlib import import_module, util
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -1554,10 +1555,98 @@ def process_single(args) -> None:
             LOG.error("Could not write output file %s: %s", filename, e)
 
 
+# ------------------------------ Directory mode ------------------------------
+
+
+def is_result_file(name: str, siblings: Set[str]) -> bool:
+    """Tell whether ``name`` is a saved answer for another file next to it.
+
+    Answers are called ``<source>.txt`` or ``<source>-N.txt``. Answers to
+    answers (``<source>.txt.txt``), as written by older versions, count too.
+    """
+    if not name.endswith(".txt"):
+        return False
+    stem = name[: -len(".txt")]
+    return any(
+        source in siblings or is_result_file(source, siblings)
+        for source in (stem, re.sub(r"-\d+$", "", stem))
+    )
+
+
+def has_result(path: str) -> bool:
+    """An empty file does not count: failed requests may leave one behind."""
+    return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
+def next_result_path(base: str) -> str:
+    """Return the first of ``<base>.txt``, ``<base>-1.txt``, ... without an answer."""
+    path = base + ".txt"
+    number = 0
+    while has_result(path):
+        number += 1
+        path = f"{base}-{number}.txt"
+    return path
+
+
+def find_source_files(directory: str, out_dir: Optional[str]) -> List[str]:
+    """List the files below ``directory``, without saved answers.
+
+    ``out_dir`` is left out when it lies inside ``directory``.
+    """
+    sources: List[str] = []
+    for dirpath, dirnames, filenames in os.walk(directory):
+        if out_dir:
+            dirnames[:] = [
+                d
+                for d in dirnames
+                if os.path.realpath(os.path.join(dirpath, d))
+                != os.path.realpath(out_dir)
+            ]
+        siblings = set(filenames)
+        for name in sorted(filenames):
+            path = os.path.join(dirpath, name)
+            if is_result_file(name, siblings):
+                LOG.info("Ignoring saved answer: %s", path)
+            else:
+                sources.append(path)
+    return sources
+
+
+def process_directory(args) -> None:
+    """Process each source file on its own and save the answer per file.
+
+    Files that already have an answer are skipped, or, with --reprocess,
+    processed again into a new numbered file.
+    """
+    out_dir = args.output if isinstance(args.output, str) else None
+    skipped = 0
+    for path in find_source_files(args.directory, out_dir):
+        base = path
+        if out_dir:
+            base = os.path.join(out_dir, os.path.relpath(path, args.directory))
+        if not args.reprocess and has_result(base + ".txt"):
+            LOG.info("Skipping %s: %s.txt already exists", path, base)
+            skipped += 1
+            continue
+        if out_dir:
+            os.makedirs(os.path.dirname(base), exist_ok=True)
+        sub_args = argparse.Namespace(**vars(args))
+        sub_args.directory = None
+        sub_args.files = [path]
+        sub_args.output = next_result_path(base)
+        process_single(sub_args)
+    if skipped:
+        print(
+            f"[INFO] Skipped {skipped} file(s) that already have an answer;"
+            " use --reprocess to process them again.",
+            file=sys.stderr,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="clair",
-        description="Send a prompt plus files (including MP4) to AI backends."
+        description="Send a prompt plus files (including MP4) to AI backends.",
     )
     parser.add_argument(
         "-m",
@@ -1593,7 +1682,20 @@ def main():
         help="List available models for the specified backend and exit",
     )
     parser.add_argument(
-        "-d", "--directory", help="Process all files in DIRECTORY individually"
+        "-d",
+        "--directory",
+        help=(
+            "Process all files in DIRECTORY individually; files that already"
+            " have an answer ('<file>.txt') are skipped"
+        ),
+    )
+    parser.add_argument(
+        "--reprocess",
+        action="store_true",
+        help=(
+            "With -d: also process files that already have an answer and save"
+            " the new one as '<file>-1.txt', '<file>-2.txt', ..."
+        ),
     )
     parser.add_argument(
         "--host", default=None, help="API host (default: depends on backend)"
@@ -1748,6 +1850,9 @@ def main():
     if not args.prompt:
         parser.error("the following arguments are required: -p/--prompt")
 
+    if args.reprocess and not args.directory:
+        parser.error("--reprocess requires -d/--directory")
+
     if not args.host:
         if args.backend == "openai":
             args.host = "https://api.openai.com"
@@ -1865,28 +1970,7 @@ def main():
             LOG.error("Directory not found: %s", args.directory)
             return
 
-        file_list: List[str] = []
-        for dirpath, _, filenames in os.walk(args.directory):
-            for name in sorted(filenames):
-                file_list.append(os.path.join(dirpath, name))
-
-        out_dir = None
-        if isinstance(args.output, str):
-            out_dir = args.output
-            os.makedirs(out_dir, exist_ok=True)
-
-        for path in file_list:
-            sub_args = argparse.Namespace(**vars(args))
-            sub_args.directory = None
-            sub_args.files = [path]
-            if out_dir:
-                rel_path = os.path.relpath(path, args.directory)
-                out_path = os.path.join(out_dir, rel_path + ".txt")
-                os.makedirs(os.path.dirname(out_path), exist_ok=True)
-                sub_args.output = out_path
-            elif not args.output:
-                sub_args.output = True
-            process_single(sub_args)
+        process_directory(args)
         return
 
     process_single(args)

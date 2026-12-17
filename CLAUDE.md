@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **CLAIR (AI CLI Tools)** is a unified command-line gateway for interacting with multiple AI/LLM backends (Ollama, OpenAI, Hugging Face, xAI/Grok, Google Gemini, Anthropic Claude). It enables users to send prompts with attachments (text files, images, videos, PDFs, DOCX documents) to different AI models with intelligent content processing and format handling.
 
-The entire application is contained in a single **~1896-line `clair.py` file** organized into logical sections for maintainability.
+The entire application is contained in a single **~1980-line `clair.py` file** organized into logical sections for maintainability.
 
 ## Common Commands
 
@@ -94,7 +94,7 @@ process_single(args) [Process single file/prompt]
      └─ Output response (stdout or file)
 ```
 
-For directory processing, `main()` recursively walks the directory and spawns `process_single()` for each file while preserving the relative directory structure.
+For directory processing, `process_directory()` calls `process_single()` for each source file while preserving the relative directory structure. `find_source_files()` leaves out saved answers (`<file>.txt`, `<file>-N.txt`, see `is_result_file()`) and an output directory inside the input directory. Files with a non-empty answer are skipped; `--reprocess` processes them again into the next free `<file>-N.txt`.
 
 ### Content Processing Pipeline
 
@@ -194,7 +194,7 @@ Missing dependencies trigger informative warnings; features degrade gracefully.
 
 ```
 clair/
-├── clair.py                        # Main application (~1896 lines)
+├── clair.py                        # Main application (~1980 lines)
 ├── pyproject.toml                  # Packaging; entry point `clair = "clair:main"`, reads the requirements files
 ├── requirements.txt                # Core dependencies
 ├── requirements-optional.txt       # Extra `all` (previews, extraction, video)
@@ -240,7 +240,7 @@ The `clair.py` file is organized into these logical sections:
 10. **HTTP Communication**: `_post_json()`, `_read_nonstream_json_fallback()`
 11. **Backend Implementations**: `send_ollama()`, `send_with_fallback()`, `send_openai()`, `send_huggingface()`, `send_xai()`, `send_gemini()`, `send_claude()`
 12. **Model Listing**: `list_ollama_models()`, `list_openai_models()`, `list_gemini_models()`, `list_claude_models()` (OpenAI-compatible backends share `list_openai_models()`)
-13. **Main Entry Point**: `main()`, `process_single()`
+13. **Main Entry Point**: `main()`, `process_directory()`, `process_single()`
 
 ## Development Workflow
 

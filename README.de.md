@@ -150,7 +150,8 @@ clair --list-models claude
 | `-f, --file` | Datei anhängen (mehrfach möglich) |
 | `--url` | URL herunterladen und den Inhalt anhängen (mehrfach möglich; nicht mit `-f` kombinierbar) |
 | `-t, --type {image,video,doc}` | Erkannten Inhaltstyp für `--url` überschreiben |
-| `-d, --directory` | Jede Datei eines Ordners **rekursiv** verarbeiten, eine Anfrage pro Datei |
+| `-d, --directory` | Jede Datei eines Ordners **rekursiv** verarbeiten, eine Anfrage pro Datei; Dateien mit vorhandener Antwort werden übersprungen |
+| `--reprocess` | Mit `-d`: auch Dateien mit vorhandener Antwort erneut verarbeiten, in eine neue nummerierte Datei (siehe unten) |
 | `-o, --output [DATEI]` | Antwort in eine Datei schreiben (siehe unten) |
 | `-b, --backend` | `ollama`, `openai`, `huggingface`, `xai`, `gemini` oder `claude` |
 | `-m, --model` | Modellname (Standardwerte: siehe Tabelle oben) |
@@ -172,6 +173,20 @@ Mit `-o` ohne Dateinamen landet die Antwort in `<erste Datei>.txt`, oder in
 `response.txt`, wenn nichts angehängt ist. Im Ordnermodus (`-d`) wird jede
 Antwort nach `<dateiname>.txt` geschrieben. Zeigt `-o` auf einen Ordner, werden
 die Antworten dort unter Beibehaltung der relativen Pfade gespeichert.
+
+Ein erneuter Aufruf mit `-d` verarbeitet nur Dateien ohne Antwort: Existiert
+`foto.jpg.txt` und ist nicht leer, wird `foto.jpg` übersprungen. Gespeicherte
+Antworten werden nie als Eingabe verwendet. Mit `--reprocess` werden alle Dateien
+erneut verarbeitet; vorhandene Antworten bleiben erhalten, die neuen heißen
+`foto.jpg-1.txt`, `foto.jpg-2.txt` usw.
+
+```bash
+clair -p "Beschreibe das Bild" -d fotos              # nur neue Dateien
+clair -p "Beschreibe das Bild" -d fotos --reprocess  # alle Dateien erneut
+```
+
+Antworten werden am Namen erkannt: Liegt `<andere Datei>.txt` oder
+`<andere Datei>-N.txt` neben `<andere Datei>`, gilt sie als deren Antwort.
 
 ### Dokumente und Videos
 

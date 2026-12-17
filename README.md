@@ -149,7 +149,8 @@ clair --list-models claude
 | `-f, --file` | Attach a file (repeatable) |
 | `--url` | Download a URL and attach its content (repeatable; cannot be combined with `-f`) |
 | `-t, --type {image,video,doc}` | Override the content type detected for `--url` |
-| `-d, --directory` | Process every file in a directory **recursively**, one request per file |
+| `-d, --directory` | Process every file in a directory **recursively**, one request per file; files that already have an answer are skipped |
+| `--reprocess` | With `-d`: process files again that already have an answer, into a new numbered file (see below) |
 | `-o, --output [FILE]` | Save the response to a file (see below) |
 | `-b, --backend` | `ollama`, `openai`, `huggingface`, `xai`, `gemini` or `claude` |
 | `-m, --model` | Model name (defaults: see table above) |
@@ -171,6 +172,19 @@ With `-o` and no file name, the response goes to `<first file>.txt`, or to
 `response.txt` if nothing is attached. In directory mode (`-d`), each response
 is written to `<filename>.txt`. If `-o` points to a directory, the responses
 are saved there and the relative paths are kept.
+
+Running `-d` again only processes files without an answer: if `photo.jpg.txt`
+exists and is not empty, `photo.jpg` is skipped. Saved answers are never treated
+as input. With `--reprocess` every file is processed again; existing answers are
+kept and the new ones are saved as `photo.jpg-1.txt`, `photo.jpg-2.txt` and so on.
+
+```bash
+clair -p "Describe the picture" -d photos              # new files only
+clair -p "Describe the picture" -d photos --reprocess  # all files again
+```
+
+Answers are recognised by name: a file called `<other file>.txt` or
+`<other file>-N.txt` next to `<other file>` counts as its answer.
 
 ### Documents and videos
 
