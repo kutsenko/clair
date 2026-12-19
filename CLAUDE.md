@@ -96,6 +96,10 @@ process_single(args) [Process single file/prompt]
 
 For directory processing, `process_directory()` calls `process_single()` for each source file while preserving the relative directory structure. `find_source_files()` leaves out saved answers (`<file>.txt`, `<file>-N.txt`, see `is_result_file()`) and an output directory inside the input directory. Files with a non-empty answer are skipped; `--reprocess` processes them again into the next free `<file>-N.txt`.
 
+### Desktop window (clair-view)
+
+`clair-view` (see `docs/clair-view.md`) runs `clair ... --stream` as a subprocess per file and shows the answer in a GTK 4 / libadwaita window. `clair_view.py` must stay importable without GTK and without clair's dependencies (it is tested in CI without PyGObject); it restarts itself with `/usr/bin/python3` when PyGObject is missing (pipx venvs). `clair_view_gtk.py` holds the window and is only imported on demand. Keep user-facing strings in `TEXTS` for both `en` and `de`.
+
 ### Content Processing Pipeline
 
 The application intelligently handles different file types:
@@ -195,6 +199,9 @@ Missing dependencies trigger informative warnings; features degrade gracefully.
 ```
 clair/
 ├── clair.py                        # Main application (~1980 lines)
+├── clair_view.py                   # clair-view: config, installer, Nautilus extension (no GTK)
+├── clair_view_gtk.py               # clair-view window (GTK 4 / libadwaita, system Python)
+├── docs/clair-view.md              # Concept of clair-view
 ├── pyproject.toml                  # Packaging; entry point `clair = "clair:main"`, reads the requirements files
 ├── requirements.txt                # Core dependencies
 ├── requirements-optional.txt       # Extra `all` (previews, extraction, video)
@@ -209,6 +216,7 @@ clair/
 │   ├── unit/                       # Unit tests
 │   │   ├── test_backend_selection.py
 │   │   ├── test_claude_backend.py
+│   │   ├── test_clair_view.py
 │   │   ├── test_native_video.py
 │   │   ├── test_optional_imports.py
 │   │   ├── test_text_extraction_flag.py

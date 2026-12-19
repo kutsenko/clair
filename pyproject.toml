@@ -16,9 +16,10 @@ Repository = "https://github.com/kutsenko/clair"
 
 [project.scripts]
 clair = "clair:main"
+clair-view = "clair_view:main"
 
 [tool.setuptools]
-py-modules = ["clair"]
+py-modules = ["clair", "clair_view", "clair_view_gtk"]
 
 # The requirements files stay the single place where dependencies are listed.
 [tool.setuptools.dynamic]

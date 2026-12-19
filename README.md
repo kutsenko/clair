@@ -240,6 +240,30 @@ clair -p "What happens in this video?" -f clip.mp4 \
 The old option name `--frame-by-frame` still works but prints a deprecation
 warning.
 
+## Desktop window for Linux (clair-view)
+
+`clair-view` shows what clair recognises in a picture, video, PDF or DOCX file
+in a window. In the GNOME file manager (Nautilus), right-click the files and
+choose **Recognise with Clair**; they also appear under *Open With*. The answer
+appears while it is written; it can be copied (Ctrl+Shift+C), saved next to the
+file (Ctrl+S, same names as `-d`) or asked again with another question
+(Ctrl+R). The window works with the keyboard and the Orca screen reader, and
+follows the system language (German or English).
+
+```bash
+sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
+pipx install --force "clair[all] @ git+https://github.com/kutsenko/clair.git"
+clair-view --install   # menu entry, "Open With" entry, ~/.config/clair/view.toml
+nautilus -q            # restart Nautilus
+```
+
+Programs started from the file manager do not read `~/.bashrc`. Put the Ollama
+host into `~/.config/clair/view.toml` (`host = "http://server:11434"`); API keys
+for cloud backends go into `~/.config/environment.d/clair.conf`. Before files
+are sent to a cloud backend for the first time, the window asks.
+`clair-view --uninstall` removes the menu entries. Design and decisions:
+[docs/clair-view.md](docs/clair-view.md).
+
 ## Development
 
 ```bash

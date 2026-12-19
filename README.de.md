@@ -243,6 +243,32 @@ clair -p "Was passiert in diesem Video?" -f clip.mp4 \
 Der alte Optionsname `--frame-by-frame` funktioniert weiter, gibt aber einen
 Hinweis aus, dass er veraltet ist.
 
+## Desktop-Fenster für Linux (clair-view)
+
+`clair-view` zeigt in einem Fenster, was clair in einem Bild, Video, PDF oder
+DOCX erkennt. Im GNOME-Dateimanager (Nautilus) die Dateien mit Rechtsklick
+markieren und **Mit Clair erkennen** wählen; außerdem erscheint es unter
+*Öffnen mit*. Die Antwort erscheint, während sie entsteht, und lässt sich
+kopieren (Strg+Umschalt+C), neben der Datei speichern (Strg+S, gleiche Namen
+wie bei `-d`) oder mit anderer Frage neu stellen (Strg+R). Das Fenster ist mit
+Tastatur und dem Screenreader Orca bedienbar und folgt der Systemsprache
+(Deutsch oder Englisch).
+
+```bash
+sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
+pipx install --force "clair[all] @ git+https://github.com/kutsenko/clair.git"
+clair-view --install   # Menüeintrag, "Öffnen mit", ~/.config/clair/view.toml
+nautilus -q            # Nautilus neu starten
+```
+
+Aus dem Dateimanager gestartete Programme lesen `~/.bashrc` nicht. Den
+Ollama-Host in `~/.config/clair/view.toml` eintragen
+(`host = "http://server:11434"`); API-Schlüssel für Cloud-Backends gehören nach
+`~/.config/environment.d/clair.conf`. Bevor Dateien zum ersten Mal an ein
+Cloud-Backend gehen, fragt das Fenster nach. `clair-view --uninstall` entfernt
+die Menüeinträge. Konzept und Entscheidungen:
+[docs/clair-view.md](docs/clair-view.md).
+
 ## Entwicklung
 
 ```bash
