@@ -98,7 +98,7 @@ For directory processing, `process_directory()` calls `process_single()` for eac
 
 ### Desktop window (clair-view)
 
-`clair-view` (see `docs/clair-view.md`) runs `clair ... --stream` as a subprocess per file and shows the answer in a GTK 4 / libadwaita window. `clair_view.py` must stay importable without GTK and without clair's dependencies (it is tested in CI without PyGObject); it restarts itself with `/usr/bin/python3` when PyGObject is missing (pipx venvs). `clair_view_gtk.py` holds the window and is only imported on demand. Keep user-facing strings in `TEXTS` for both `en` and `de`.
+`clair-view` (see `docs/clair-view.md`) runs `clair ... --stream` as a subprocess per file and shows the answer in a GTK 4 / libadwaita window, by default in one step when complete (`_show_whole()` swaps in a new buffer; streaming into the focused view made Orca speak in choppy bits). `--install` writes the Nautilus extension, the `.desktop` file and a Nautilus script with the Ctrl+Alt+C shortcut (`scripts-accels`). `clair_view.py` must stay importable without GTK and without clair's dependencies (it is tested in CI without PyGObject); it restarts itself with `/usr/bin/python3` when PyGObject is missing (pipx venvs). `clair_view_gtk.py` holds the window and is only imported on demand. Keep user-facing strings in `TEXTS` for both `en` and `de`.
 
 ### Content Processing Pipeline
 

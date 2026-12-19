@@ -364,10 +364,12 @@ class ClairWindow(Adw.ApplicationWindow):
             [Gtk.AccessibleProperty.LABEL], [self.t["preview"].format(name=job.name)]
         )
         self.entry.set_text(job.prompt)
-        self.buffer.set_text("")
-        job.shown = 0
-        self._show_lines(job, final=job.state != "working")
-        self.buffer.place_cursor(self.buffer.get_start_iter())
+        if job.state != "working":
+            self._show_whole(job, len(job.answer))
+        elif self.config.live_answer:
+            self._show_whole(job, job.answer.rfind("\n") + 1)
+        else:
+            self._show_whole(job, 0)
         self._update_status()
         if self.list is not None:
             row = self.rows[id(job)]
@@ -422,11 +424,30 @@ class ClairWindow(Adw.ApplicationWindow):
             for text, style in core.markdown_line(line):
                 self._insert(text, style)
 
-    def _insert(self, text: str, style: str = "") -> None:
+    def _show_whole(self, job: Job, end: int) -> None:
+        """Show the first ``end`` characters of the answer in one step.
+
+        The text goes into a new buffer that replaces the old one, so a
+        screen reader gets one change instead of one per piece of text and
+        per caret move, which Orca reads as many choppy utterances.
+        """
+        buffer = Gtk.TextBuffer(tag_table=self.buffer.get_tag_table())
+        for index, line in enumerate(job.answer[:end].split("\n") if end else []):
+            if index:
+                self._insert("\n", buffer=buffer)
+            for text, style in core.markdown_line(line):
+                self._insert(text, style, buffer=buffer)
+        buffer.place_cursor(buffer.get_start_iter())
+        job.shown = end
+        self.buffer = buffer
+        self.answer.set_buffer(buffer)
+
+    def _insert(self, text: str, style: str = "", buffer=None) -> None:
+        buffer = buffer or self.buffer
         tags = [self.size_tag]
         if style:
             tags.append(self.style_tags[style])
-        self.buffer.insert_with_tags(self.buffer.get_end_iter(), text, *tags)
+        buffer.insert_with_tags(buffer.get_end_iter(), text, *tags)
 
     def announce(self, message: str, important: bool = False) -> None:
         priority = (
@@ -494,7 +515,7 @@ class ClairWindow(Adw.ApplicationWindow):
         job.shown = 0
         self._set_state(job, "working")
         if job is self.current:
-            self.buffer.set_text("")
+            self._show_whole(job, 0)
             self.announce(self.t["working"].format(name=job.name))
         command = core.clair_command(self.clair, self.config, job.path, job.prompt)
         self.runner.start(
@@ -505,27 +526,42 @@ class ClairWindow(Adw.ApplicationWindow):
 
     def _on_chunk(self, job: Job, text: str) -> None:
         job.answer += text
-        if job is self.current:
+        # By default the answer appears when it is complete: text streaming
+        # into the focused view makes Orca speak in choppy bits.
+        if job is self.current and self.config.live_answer:
             cursor = self.buffer.get_iter_at_mark(self.buffer.get_insert())
             offset = cursor.get_offset()
             self._show_lines(job)
             # Keep the caret where the reader left it.
-            self.buffer.place_cursor(self.buffer.get_iter_at_offset(offset))
+            cursor = self.buffer.get_iter_at_mark(self.buffer.get_insert())
+            if cursor.get_offset() != offset:
+                self.buffer.place_cursor(self.buffer.get_iter_at_offset(offset))
 
     def _on_finished(self, job: Job, code: int, stderr: str) -> None:
         self.running = None
         if job is self.current:
-            self._show_lines(job, final=True)
+            if self.config.live_answer:
+                self._show_lines(job, final=True)
+            else:
+                self._show_whole(job, len(job.answer))
         if code == 0 and job.answer.strip():
             self._set_state(job, "done")
+            self._sound("done")
             if job is self.current:
                 self.announce(self.t["answer_ready"].format(name=job.name))
         else:
             error = core.error_message(stderr) or self.t["empty_answer"]
             self._set_state(job, "failed", self.t["error_prefix"].format(error=error))
+            self._sound("failed")
             if job is self.current:
                 self.announce(job.error, important=True)
         self._run_next()
+
+    def _sound(self, event: str) -> None:
+        if not self.config.sound:
+            return
+        if not core.play_sound(event):
+            self.get_display().beep()
 
     def ask(self) -> None:
         """Ask again about the shown file with the question in the entry."""

@@ -250,9 +250,12 @@ Hinweis aus, dass er veraltet ist.
 
 `clair-view` zeigt in einem Fenster, was clair in einem Bild, Video, PDF oder
 DOCX erkennt. Im GNOME-Dateimanager (Nautilus) die Dateien mit Rechtsklick
-markieren und **Mit Clair erkennen** wählen; außerdem erscheint es unter
-*Öffnen mit*. Die Antwort erscheint, während sie entsteht, und lässt sich
-kopieren (Strg+Umschalt+C), neben der Datei speichern (Strg+S, gleiche Namen
+markieren und **Mit Clair erkennen** wählen oder **Strg+Alt+C** drücken;
+außerdem erscheint es unter *Öffnen mit*. Ein Ton und eine Ansage melden, wenn
+die Antwort fertig ist (`sound = false` in `view.toml` schaltet den Ton ab). Die
+Antwort erscheint in einem Stück, sobald sie vollständig ist, damit Orca sie
+flüssig vorliest (`live_answer = true` zeigt sie schon während des Schreibens).
+Sie lässt sich kopieren (Strg+Umschalt+C), neben der Datei speichern (Strg+S, gleiche Namen
 wie bei `-d`) oder mit anderer Frage neu stellen (Strg+R). Das Fenster ist mit
 Tastatur und dem Screenreader Orca bedienbar und folgt der Systemsprache
 (Deutsch oder Englisch).
@@ -261,7 +264,7 @@ Tastatur und dem Screenreader Orca bedienbar und folgt der Systemsprache
 sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
 pipx uninstall clair  # falls eine ältere Version installiert ist
 pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
-clair-view --install   # Menüeintrag, "Öffnen mit", ~/.config/clair/view.toml
+clair-view --install   # Menüeintrag, "Öffnen mit", Strg+Alt+C, ~/.config/clair/view.toml
 nautilus -q            # Nautilus neu starten
 ```
 

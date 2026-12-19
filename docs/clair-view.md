@@ -42,8 +42,12 @@ Nautilus (right-click)
   (installing it with pip needs compilers and GTK headers). The `clair-view`
   command therefore restarts itself with the system Python (`/usr/bin/python3`),
   which gets PyGObject from apt, and passes the path of the `clair` command on.
-* The window runs `clair` as a subprocess with `--stream` and shows the answer
-  as it arrives. Closing the window or asking again stops a running request.
+* The window runs `clair` as a subprocess with `--stream`. By default it shows
+  the answer once it is complete, in one step: text streaming into the focused
+  answer field produced one accessibility event per piece of text and per
+  caret move, and Orca read them as many choppy utterances. `live_answer =
+  true` shows the answer while it is written. Closing the window or asking
+  again stops a running request.
 * A second `clair-view` call opens a new window in the running application
   (one `Gtk.Application`, one window per call).
 
@@ -54,6 +58,11 @@ Nautilus (right-click)
 2. **`.desktop` file** with the supported MIME types: the window also appears
    under *Open With* in Nautilus and other file managers. It is not made the
    default application for any type.
+3. **Nautilus script** `~/.local/share/nautilus/scripts/<menu label>` with the
+   keyboard shortcut **Ctrl+Alt+C** in `~/.config/nautilus/scripts-accels`.
+   Menu entries of extensions cannot have a shortcut; scripts can. The script
+   also appears under *Scripts* in the context menu. `--install` does not
+   take over a shortcut another script already uses.
 
 ## Window
 
@@ -87,6 +96,7 @@ Saving uses the naming rule of directory mode: `photo.jpg.txt`, then
 | Ctrl+L | Go to the question |
 | Ctrl++ / Ctrl+- / Ctrl+0 | Larger, smaller, normal answer text |
 | Escape / Ctrl+W | Close the window |
+| Ctrl+Alt+C (in Nautilus) | Recognise the selected files |
 
 ### Accessibility
 
@@ -95,9 +105,14 @@ Saving uses the naming rule of directory mode: `photo.jpg.txt`, then
 * Every control has an accessible name; the preview, question and answer are
   labelled.
 * Focus starts in the answer so Orca can read it with caret navigation.
-  Streaming text is not announced word by word; when clair finishes, the
-  window announces "Answer ready" (GTK `Gtk.Accessible.announce`, GTK 4.14+),
-  and errors and saving are announced as well.
+  The answer appears in one step when it is complete (see Architecture);
+  when clair finishes, a sound plays (`complete`, or `dialog-warning` on an
+  error) and the window announces "Answer ready" (GTK
+  `Gtk.Accessible.announce`, GTK 4.14+). Errors and saving are announced as
+  well.
+* Sounds come from the desktop's sound theme through `canberra-gtk-play`
+  (which honours the "event sounds" switch), else the theme's file with
+  `pw-play` or `paplay`, else the display bell. `sound = false` turns them off.
 * Text size of the answer can be changed with the keyboard.
 
 ## Configuration
@@ -110,6 +125,8 @@ host = "http://ollama.example.org:11434"   # passed as --host
 model = "gemma4:e4b"                        # empty: clair's default
 prompt = ""                                 # empty: default question per file type
 clair = ""                                  # empty: the clair next to clair-view, else PATH
+sound = true                                # sound when an answer is ready or failed
+live_answer = false                         # true: show the answer while it is written
 ```
 
 Programs started from Nautilus do not read `~/.bashrc`, so `OLLAMA_HOST` and
@@ -130,8 +147,8 @@ clair-view --install
 nautilus -q
 ```
 
-`clair-view --uninstall` removes the extension and the `.desktop` file and
-keeps the configuration.
+`clair-view --uninstall` removes the extension, the `.desktop` file, the script
+and its shortcut, and keeps the configuration.
 
 ## Error cases
 

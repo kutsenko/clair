@@ -17,6 +17,7 @@ import json
 import locale
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -359,6 +360,10 @@ def state_path() -> str:
     return os.path.join(state_home(), "clair", "view-state.json")
 
 
+STRING_SETTINGS = ("backend", "host", "model", "prompt", "clair")
+BOOL_SETTINGS = ("sound", "live_answer")
+
+
 @dataclass
 class Config:
     backend: str = "ollama"
@@ -366,6 +371,8 @@ class Config:
     model: str = ""
     prompt: str = ""
     clair: str = ""
+    sound: bool = True
+    live_answer: bool = False
     problems: List[str] = field(default_factory=list)
 
     @property
@@ -390,7 +397,12 @@ def load_config(path: Optional[str] = None) -> Config:
         config.problems.append(f"{path}: {e}")
         return config
     for key, value in data.items():
-        if key not in ("backend", "host", "model", "prompt", "clair"):
+        if key in BOOL_SETTINGS:
+            if isinstance(value, bool):
+                setattr(config, key, value)
+            else:
+                config.problems.append(f"{path}: '{key}' must be true or false")
+        elif key not in STRING_SETTINGS:
             config.problems.append(f"{path}: unknown setting '{key}'")
         elif not isinstance(value, str):
             config.problems.append(f"{path}: '{key}' must be a string")
@@ -475,6 +487,58 @@ def error_message(stderr: str) -> str:
 
 
 # --------------------------------------------------------------------------
+# Sounds
+# --------------------------------------------------------------------------
+
+# Event sound names from the freedesktop sound naming specification.
+SOUND_EVENTS = {"done": "complete", "failed": "dialog-warning"}
+SOUND_DIRS = (
+    "/usr/share/sounds/Yaru/stereo",  # Ubuntu
+    "/usr/share/sounds/freedesktop/stereo",
+)
+
+
+def sound_command(event: str, which=shutil.which) -> Optional[List[str]]:
+    """Command that plays the event sound, or None if nothing can play it.
+
+    canberra-gtk-play follows the sound theme and the "event sounds" switch
+    of the desktop; pw-play (PipeWire) and paplay play the theme's file.
+    """
+    name = SOUND_EVENTS[event]
+    tool = which("canberra-gtk-play")
+    if tool:
+        return [tool, "--id", name, "--description", "Clair"]
+    for directory in SOUND_DIRS:
+        for ext in (".oga", ".ogg", ".wav"):
+            path = os.path.join(directory, name + ext)
+            if not os.path.isfile(path):
+                continue
+            for player in ("pw-play", "paplay"):
+                tool = which(player)
+                if tool:
+                    return [tool, path]
+    return None
+
+
+def play_sound(event: str) -> bool:
+    """Play the sound in the background; False if there was none to play."""
+    command = sound_command(event)
+    if command is None:
+        return False
+    try:
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return False
+    return True
+
+
+# --------------------------------------------------------------------------
 # Installing into the desktop
 # --------------------------------------------------------------------------
 
@@ -556,6 +620,13 @@ prompt = ""
 
 # Path of the clair command (empty: found automatically)
 clair = ""
+
+# Play a sound when an answer is ready or a request failed
+sound = true
+
+# Show the answer while it is written. Off by default: text streaming into
+# the answer field makes the Orca screen reader speak in choppy bits.
+live_answer = false
 """
 
 
@@ -617,6 +688,85 @@ def render_desktop_file(clair_view: str) -> str:
     )
 
 
+# Nautilus gives scripts in ~/.local/share/nautilus/scripts a keyboard
+# shortcut through ~/.config/nautilus/scripts-accels ("<accel> <name>" lines;
+# Nautilus stops reading at the first line without a space). Menu entries of
+# extensions cannot have one, so the script is the way to a shortcut.
+SCRIPT_ACCEL = "<Control><Alt>c"
+SCRIPT_MARKER = "# clair-view: added by 'clair-view --install'"
+
+
+def scripts_dir() -> str:
+    return os.path.join(data_home(), "nautilus", "scripts")
+
+
+def script_path(language: Optional[str] = None) -> str:
+    name = TEXTS[language or system_language()]["menu_label"]
+    return os.path.join(scripts_dir(), name)
+
+
+def accels_path() -> str:
+    return os.path.join(config_home(), "nautilus", "scripts-accels")
+
+
+def render_script(clair_view: str) -> str:
+    return "\n".join(
+        [
+            "#!/bin/sh",
+            SCRIPT_MARKER,
+            "# Nautilus passes the selected local files one per line.",
+            "IFS='",
+            "'",
+            "set -f",
+            'if [ -n "$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS" ]; then',
+            "    set -- $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS",
+            "fi",
+            f'exec {shlex.quote(clair_view)} -- "$@"',
+            "",
+        ]
+    )
+
+
+def _read_lines(path: str) -> List[str]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def add_accel(path: str, accel: str, name: str) -> str:
+    """Add "<accel> <name>" to scripts-accels; returns what happened."""
+    lines = [line for line in _read_lines(path) if line.strip()]
+    for line in lines:
+        if line.startswith(";"):
+            continue
+        key, _, script = line.partition(" ")
+        if script == name:
+            return f"Kept the shortcut {key} for '{name}' in {path}"
+        if key.lower() == accel.lower():
+            return (
+                f"Note: {accel} is already used for '{script}' in {path};"
+                f" add a line '<shortcut> {name}' there yourself"
+            )
+    lines.append(f"{accel} {name}")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return f"Added the shortcut {accel} for '{name}' to {path}"
+
+
+def remove_accels(path: str, names: Sequence[str]) -> bool:
+    lines = _read_lines(path)
+    kept = [line for line in lines if line.partition(" ")[2] not in names]
+    if kept == lines:
+        return False
+    kept = [line for line in kept if line.strip()]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("".join(line + "\n" for line in kept))
+    return True
+
+
 def nautilus_python_available() -> bool:
     patterns = (
         "/usr/lib/*/nautilus/extensions-4/libnautilus-python.so",
@@ -629,15 +779,19 @@ def nautilus_python_available() -> bool:
 def install(out=None) -> int:
     out = out or sys.stdout
     clair_view = self_command()
+    script = script_path()
     files = {
         extension_path(): render_extension(clair_view),
         desktop_path(): render_desktop_file(clair_view),
+        script: render_script(clair_view),
     }
     for path, content in files.items():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(content)
         print(f"Wrote {path}", file=out)
+    os.chmod(script, 0o755)
+    print(add_accel(accels_path(), SCRIPT_ACCEL, os.path.basename(script)), file=out)
 
     cfg = config_path()
     if os.path.exists(cfg):
@@ -664,7 +818,7 @@ def install(out=None) -> int:
             " sudo apt install python3-nautilus",
             file=out,
         )
-    if not gtk_available():
+    if not (gtk_available() or system_python_has_gtk()):
         print(
             "Note: the window needs GTK 4 and libadwaita for Python:"
             " sudo apt install python3-gi gir1.2-adw-1",
@@ -680,6 +834,15 @@ def uninstall(out=None) -> int:
         if os.path.exists(path):
             os.remove(path)
             print(f"Removed {path}", file=out)
+    names = []
+    for language in TEXTS:
+        path = script_path(language)
+        if os.path.exists(path) and SCRIPT_MARKER in "\n".join(_read_lines(path)):
+            os.remove(path)
+            names.append(os.path.basename(path))
+            print(f"Removed {path}", file=out)
+    if names and remove_accels(accels_path(), names):
+        print(f"Removed the shortcut from {accels_path()}", file=out)
     print(f"Kept {config_path()}", file=out)
     return 0
 
@@ -700,6 +863,27 @@ def gtk_available() -> bool:
     except (ImportError, ValueError):
         return False
     return True
+
+
+def system_python_has_gtk() -> bool:
+    """Whether the system Python, used after a restart, can load the window."""
+    if not os.path.isfile(SYSTEM_PYTHON):
+        return False
+    check = (
+        "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1');"
+        " from gi.repository import Adw, Gtk"
+    )
+    try:
+        result = subprocess.run(
+            [SYSTEM_PYTHON, "-I", "-c", check],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
 
 
 def restart_command(argv: Sequence[str]) -> Optional[List[str]]:

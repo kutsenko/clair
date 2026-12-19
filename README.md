@@ -247,8 +247,11 @@ warning.
 
 `clair-view` shows what clair recognises in a picture, video, PDF or DOCX file
 in a window. In the GNOME file manager (Nautilus), right-click the files and
-choose **Recognise with Clair**; they also appear under *Open With*. The answer
-appears while it is written; it can be copied (Ctrl+Shift+C), saved next to the
+choose **Recognise with Clair**, or press **Ctrl+Alt+C**; they also appear
+under *Open With*. A sound and an announcement tell when the answer is ready
+(`sound = false` in `view.toml` turns the sound off). The answer appears in one
+piece when it is complete, so Orca reads it smoothly (`live_answer = true`
+shows it while it is written). It can be copied (Ctrl+Shift+C), saved next to the
 file (Ctrl+S, same names as `-d`) or asked again with another question
 (Ctrl+R). The window works with the keyboard and the Orca screen reader, and
 follows the system language (German or English).
@@ -257,7 +260,7 @@ follows the system language (German or English).
 sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
 pipx uninstall clair  # if an older version is installed
 pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
-clair-view --install   # menu entry, "Open With" entry, ~/.config/clair/view.toml
+clair-view --install   # menu entry, "Open With", Ctrl+Alt+C, ~/.config/clair/view.toml
 nautilus -q            # restart Nautilus
 ```
 

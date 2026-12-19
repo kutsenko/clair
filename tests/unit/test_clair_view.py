@@ -334,3 +334,86 @@ def test_report_error_notifies_without_terminal(monkeypatch, capsys):
     assert "[ERROR] broken" in capsys.readouterr().err
     assert calls and calls[0][0] == "/usr/bin/notify-send"
     assert calls[0][-1] == "broken"
+
+
+def test_bool_settings(xdg):
+    write_config("sound = false\nlive_answer = true\n")
+    config = view.load_config()
+    assert (config.sound, config.live_answer) == (False, True)
+    assert config.problems == []
+
+    write_config('sound = "no"\n')
+    config = view.load_config()
+    assert config.sound is True
+    assert "'sound' must be true or false" in config.problems[0]
+
+
+def test_default_config_plays_sound_and_waits_for_the_whole_answer(xdg):
+    write_config(view.CONFIG_TEMPLATE.format(host=""))
+    config = view.load_config()
+    assert config.problems == []
+    assert config.sound and not config.live_answer
+
+
+def test_sound_command_prefers_canberra():
+    found = {"canberra-gtk-play": "/usr/bin/canberra-gtk-play", "pw-play": "/b/pw"}
+    command = view.sound_command("done", which=found.get)
+    assert command[:3] == ["/usr/bin/canberra-gtk-play", "--id", "complete"]
+
+
+def test_sound_command_plays_theme_file(monkeypatch):
+    wanted = "/usr/share/sounds/freedesktop/stereo/dialog-warning.oga"
+    monkeypatch.setattr(view.os.path, "isfile", lambda p: p == wanted)
+    command = view.sound_command("failed", which={"paplay": "/usr/bin/paplay"}.get)
+    assert command == ["/usr/bin/paplay", wanted]
+    assert view.sound_command("done", which=lambda name: None) is None
+
+
+def test_script_passes_selected_files(tmp_path):
+    import subprocess
+
+    fake = tmp_path / "clair-view"
+    fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "[$a]"; done\n')
+    fake.chmod(0o755)
+    script = tmp_path / "script"
+    script.write_text(view.render_script(str(fake)))
+    script.chmod(0o755)
+    env = {"NAUTILUS_SCRIPT_SELECTED_FILE_PATHS": "/p/a b.jpg\n/p/*.png\n"}
+    out = subprocess.run([str(script), "x"], env=env, capture_output=True, text=True)
+    assert out.stdout.splitlines() == ["[--]", "[/p/a b.jpg]", "[/p/*.png]"]
+
+
+def test_add_accel_keeps_other_lines(tmp_path):
+    path = str(tmp_path / "nautilus" / "scripts-accels")
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w") as fh:
+        fh.write("; my shortcuts\nF4 Terminal\n\n")
+    message = view.add_accel(path, "<Control><Alt>c", "Mit Clair erkennen")
+    assert message.startswith("Added")
+    # Blank lines end Nautilus' reading of the file, so none may stay in front.
+    assert open(path).read() == (
+        "; my shortcuts\nF4 Terminal\n<Control><Alt>c Mit Clair erkennen\n"
+    )
+    assert view.add_accel(path, "<Control><Alt>c", "Mit Clair erkennen").startswith(
+        "Kept"
+    )
+    assert view.add_accel(path, "F4", "Other").startswith("Note")
+
+    assert view.remove_accels(path, ["Mit Clair erkennen"])
+    assert open(path).read() == "; my shortcuts\nF4 Terminal\n"
+
+
+def test_install_adds_script_with_shortcut(xdg, monkeypatch):
+    monkeypatch.setenv(view.ENV_SELF_BIN, "/opt/bin/clair-view")
+    monkeypatch.setenv("LANGUAGE", "de")
+    assert view.main(["--install"]) == 0
+    script = view.script_path()
+    assert os.path.basename(script) == "Mit Clair erkennen"
+    assert os.access(script, os.X_OK)
+    assert "exec /opt/bin/clair-view --" in open(script).read()
+    accels = open(view.accels_path()).read()
+    assert accels == "<Control><Alt>c Mit Clair erkennen\n"
+
+    assert view.main(["--uninstall"]) == 0
+    assert not os.path.exists(script)
+    assert open(view.accels_path()).read() == ""
