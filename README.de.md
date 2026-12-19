@@ -256,7 +256,8 @@ Tastatur und dem Screenreader Orca bedienbar und folgt der Systemsprache
 
 ```bash
 sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
-pipx install --force "clair[all] @ git+https://github.com/kutsenko/clair.git"
+pipx uninstall clair  # falls eine ältere Version installiert ist
+pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 clair-view --install   # Menüeintrag, "Öffnen mit", ~/.config/clair/view.toml
 nautilus -q            # Nautilus neu starten
 ```

@@ -252,7 +252,8 @@ follows the system language (German or English).
 
 ```bash
 sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
-pipx install --force "clair[all] @ git+https://github.com/kutsenko/clair.git"
+pipx uninstall clair  # if an older version is installed
+pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 clair-view --install   # menu entry, "Open With" entry, ~/.config/clair/view.toml
 nautilus -q            # restart Nautilus
 ```

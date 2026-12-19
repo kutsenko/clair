@@ -124,7 +124,8 @@ Which cloud backends were allowed is kept in
 
 ```bash
 sudo apt install python3-gi gir1.2-adw-1 python3-nautilus
-pipx install --force "clair[all] @ git+https://github.com/kutsenko/clair.git"
+pipx uninstall clair  # if an older version is installed
+pipx install "clair[all] @ git+https://github.com/kutsenko/clair.git"
 clair-view --install
 nautilus -q
 ```
@@ -140,6 +141,7 @@ keeps the configuration.
 | clair not found | Banner with the pipx command |
 | Window closed during a request | The subprocess is stopped |
 | Unsupported file in the selection | No menu entry in Nautilus; `clair-view` still tries |
+| PyGObject missing, window cannot open | Desktop notification (`notify-send`) when there is no terminal, else stderr |
 
 ## Tests
 

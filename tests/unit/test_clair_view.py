@@ -304,8 +304,33 @@ def test_restart_command(monkeypatch):
     assert view.restart_command([]) is None
 
 
+def test_restart_command_in_venv_of_system_python(monkeypatch):
+    # Ubuntu's pipx builds its venvs from /usr/bin/python3: same interpreter,
+    # but without the system's site-packages, so a restart is still needed.
+    monkeypatch.delenv(view.ENV_RESTARTED, raising=False)
+    monkeypatch.setattr(view.os.path, "isfile", lambda p: p == view.SYSTEM_PYTHON)
+    monkeypatch.setattr(view.os.path, "realpath", lambda p: "/usr/bin/python3.14")
+    monkeypatch.setattr(view.sys, "prefix", "/home/u/.local/share/pipx/venvs/clair")
+    monkeypatch.setattr(view.sys, "base_prefix", "/usr")
+    assert view.restart_command(["/p/a.jpg"])[0] == view.SYSTEM_PYTHON
+
+    monkeypatch.setattr(view.sys, "prefix", "/usr")
+    assert view.restart_command(["/p/a.jpg"]) is None
+
+
 def test_main_without_gtk_reports_error(monkeypatch, capsys):
     monkeypatch.setattr(view, "gtk_available", lambda: False)
     monkeypatch.setattr(view, "restart_command", lambda argv: None)
+    monkeypatch.setattr(view.shutil, "which", lambda name: None)
     assert view.main(["/p/a.jpg"]) == 1
     assert "python3-gi" in capsys.readouterr().err
+
+
+def test_report_error_notifies_without_terminal(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(view.shutil, "which", lambda name: "/usr/bin/notify-send")
+    monkeypatch.setattr(view.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    view.report_error("broken")
+    assert "[ERROR] broken" in capsys.readouterr().err
+    assert calls and calls[0][0] == "/usr/bin/notify-send"
+    assert calls[0][-1] == "broken"

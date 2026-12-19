@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import threading
+import traceback
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
@@ -604,8 +605,13 @@ class ClairViewApp(Adw.Application):
 
     def do_open(self, files, n_files, hint) -> None:
         paths = [f.get_path() for f in files if f.get_path()]
-        if paths:
+        if not paths:
+            return
+        try:
             ClairWindow(self, paths).present()
+        except Exception as exc:  # otherwise lost when started from Nautilus
+            traceback.print_exc()
+            core.report_error(f"clair-view could not open a window: {exc}")
 
     def do_activate(self) -> None:
         t = core.texts()

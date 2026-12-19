@@ -712,7 +712,11 @@ def restart_command(argv: Sequence[str]) -> Optional[List[str]]:
         return None
     if not os.path.isfile(SYSTEM_PYTHON):
         return None
-    if os.path.realpath(sys.executable) == os.path.realpath(SYSTEM_PYTHON):
+    # A virtual environment made from the system Python resolves to the same
+    # interpreter but still hides the system's site-packages (Ubuntu's pipx).
+    in_venv = sys.prefix != sys.base_prefix
+    same_python = os.path.realpath(sys.executable) == os.path.realpath(SYSTEM_PYTHON)
+    if same_python and not in_venv:
         return None
     return [SYSTEM_PYTHON, "-I", os.path.abspath(__file__), *argv]
 
@@ -728,6 +732,29 @@ def restart_with_system_python(argv: Sequence[str]) -> None:
     if clair:
         env[ENV_CLAIR_BIN] = clair
     os.execve(command[0], command, env)
+
+
+def report_error(message: str) -> None:
+    """Print an error; started from Nautilus, also show it as a notification.
+
+    Without a terminal nobody sees stderr, and the click seems to do nothing.
+    """
+    print(f"[ERROR] {message}", file=sys.stderr)
+    if sys.stderr is not None and sys.stderr.isatty():
+        return
+    notify = shutil.which("notify-send")
+    if not notify:
+        return
+    try:
+        subprocess.run(
+            [notify, "--app-name=Clair", "--icon=dialog-error", "Clair", message],
+            check=False,
+            timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -758,10 +785,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if not gtk_available():
         restart_with_system_python(argv)
-        print(
-            "[ERROR] clair-view needs GTK 4 and libadwaita for Python:"
-            " sudo apt install python3-gi gir1.2-adw-1",
-            file=sys.stderr,
+        report_error(
+            "clair-view needs GTK 4 and libadwaita for Python:"
+            " sudo apt install python3-gi gir1.2-adw-1"
         )
         return 1
 
@@ -770,10 +796,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.append(here)
-    import clair_view_gtk
-
     files = [os.path.abspath(f) for f in args.files]
-    return clair_view_gtk.run(files)
+    try:
+        import clair_view_gtk
+
+        return clair_view_gtk.run(files)
+    except Exception as exc:  # shown to users who started it from Nautilus
+        import traceback
+
+        traceback.print_exc()
+        report_error(f"clair-view could not start: {exc}")
+        return 1
 
 
 if __name__ == "__main__":
