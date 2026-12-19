@@ -51,7 +51,9 @@ def test_pdf_extract_text_flag_enables_local_tools(monkeypatch, tmp_path):
         return "EXTRACTED CONTENT"
 
     def fail_preview(blob):
-        raise AssertionError("preview should not be generated when --extract-text is set")
+        raise AssertionError(
+            "preview should not be generated when --extract-text is set"
+        )
 
     def fake_send(host, payload, images_present, user_content, stream):
         assert "EXTRACTED CONTENT" in user_content

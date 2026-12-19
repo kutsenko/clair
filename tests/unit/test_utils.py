@@ -29,3 +29,45 @@ def test_build_user_content():
     assert "content" in result
     assert "Video Notes" in result
     assert "- note" in result
+
+
+class _ErrorResponse:
+    def __init__(self, status, text):
+        self.status_code = status
+        self.text = text
+
+    def raise_for_status(self):
+        import clair
+
+        raise clair.requests.HTTPError(f"{self.status_code} Client Error")
+
+
+def test_raise_for_status_keeps_ollama_reason():
+    import pytest
+
+    from clair import _raise_for_status, requests
+
+    resp = _ErrorResponse(400, '{"error":"\\"m\\" does not support generate"}')
+    with pytest.raises(requests.HTTPError, match='"m" does not support generate'):
+        _raise_for_status(resp)
+
+
+def test_raise_for_status_reads_openai_style_message():
+    import pytest
+
+    from clair import _raise_for_status, requests
+
+    resp = _ErrorResponse(400, '{"error": {"message": "Invalid image"}}')
+    with pytest.raises(requests.HTTPError, match="Invalid image"):
+        _raise_for_status(resp)
+
+
+def test_raise_for_status_ignores_html_pages():
+    import pytest
+
+    from clair import _raise_for_status, requests
+
+    resp = _ErrorResponse(400, "<html><body>Bad Request</body></html>")
+    with pytest.raises(requests.HTTPError) as info:
+        _raise_for_status(resp)
+    assert str(info.value) == "400 Client Error"

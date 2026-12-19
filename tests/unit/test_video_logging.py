@@ -10,25 +10,35 @@ def test_extract_video_frames_logging(monkeypatch, caplog):
     class DummyCapture:
         def __init__(self, path):
             self.path = path
+
         def isOpened(self):
             return True
+
         def get(self, prop):
             return 1
+
         def set(self, prop, idx):
             pass
+
         def read(self):
             return True, DummyFrame()
+
         def release(self):
             pass
+
     class DummyFrame:
         shape = (1, 1, 3)
+
     class DummyBuf:
         def tobytes(self):
-            return b'data'
+            return b"data"
+
     def video_capture(path):
         return DummyCapture(path)
+
     def imencode(ext, frame):
         return True, DummyBuf()
+
     dummy_cv2 = types.SimpleNamespace(
         VideoCapture=video_capture,
         imencode=imencode,

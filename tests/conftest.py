@@ -49,8 +49,22 @@ def dummy_get(url, timeout=None):
     return DummyResponse()
 
 
+class RequestException(OSError):
+    pass
+
+
+class HTTPError(RequestException):
+    def __init__(self, *args, response=None):
+        super().__init__(*args)
+        self.response = response
+
+
 requests_stub = types.SimpleNamespace(
-    post=dummy_post, get=dummy_get, Response=DummyResponse
+    post=dummy_post,
+    get=dummy_get,
+    Response=DummyResponse,
+    RequestException=RequestException,
+    HTTPError=HTTPError,
 )
 sys.modules.setdefault("requests", requests_stub)
 

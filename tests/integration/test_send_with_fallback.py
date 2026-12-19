@@ -21,7 +21,13 @@ def test_fallback_to_generate_on_404(capsys):
         return responses.pop(0)
 
     with patch("clair.requests.post", side_effect=fake_post):
-        send_with_fallback(base_url, payload_chat, images_present=False, user_content="hello", stream=False)
+        send_with_fallback(
+            base_url,
+            payload_chat,
+            images_present=False,
+            user_content="hello",
+            stream=False,
+        )
 
     captured = capsys.readouterr()
     assert captured.out.strip() == "hi"
@@ -43,7 +49,13 @@ def test_chat_endpoint_success(capsys):
         return responses.pop(0)
 
     with patch("clair.requests.post", side_effect=fake_post):
-        send_with_fallback(base_url, payload_chat, images_present=False, user_content="hi", stream=False)
+        send_with_fallback(
+            base_url,
+            payload_chat,
+            images_present=False,
+            user_content="hi",
+            stream=False,
+        )
 
     captured = capsys.readouterr()
     assert captured.out.strip() == "chat"

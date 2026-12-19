@@ -574,6 +574,39 @@ def _post_json(
     return resp
 
 
+def _server_error_detail(resp: requests.Response) -> str:
+    """The reason a server gives for an error, e.g. Ollama's {"error": "..."}."""
+    try:
+        text = resp.text
+    except Exception:
+        return ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        error = data.get("error", data.get("message"))
+        if isinstance(error, dict):
+            error = error.get("message")
+        if isinstance(error, str) and error.strip():
+            return error.strip()
+    text = " ".join(text.split())
+    if text.startswith("<"):  # HTML error pages say nothing useful
+        return ""
+    return text[:300]
+
+
+def _raise_for_status(resp: requests.Response) -> None:
+    """Like resp.raise_for_status(), but keeps the server's reason."""
+    try:
+        resp.raise_for_status()
+    except requests.HTTPError as exc:
+        detail = _server_error_detail(resp)
+        if not detail:
+            raise
+        raise requests.HTTPError(f"{exc}: {detail}", response=resp) from exc
+
+
 def _read_nonstream_json_fallback(resp: requests.Response) -> dict:
     """
     Robust against misconfigured streaming servers: tries resp.json() first,
@@ -632,7 +665,7 @@ def send_with_fallback(
                         "Endpoint /api/chat not available – falling back to /api/generate."
                     )
                 else:
-                    r.raise_for_status()
+                    _raise_for_status(r)
                     LOG.info("Streaming from /api/chat started ...")
                     for line in r.iter_lines(decode_unicode=True):
                         if not line:
@@ -669,7 +702,7 @@ def send_with_fallback(
                         "Endpoint /api/chat not available – falling back to /api/generate."
                     )
                 else:
-                    r.raise_for_status()
+                    _raise_for_status(r)
                     data = _read_nonstream_json_fallback(r)
                     content = data.get("message", {}).get("content", "")
                     print(content)
@@ -695,7 +728,7 @@ def send_with_fallback(
         if stream:
             buffer: List[str] = []
             with _post_json(gen_url, payload_generate, stream=True) as r:
-                r.raise_for_status()
+                _raise_for_status(r)
                 LOG.info("Streaming from /api/generate started ...")
                 for line in r.iter_lines(decode_unicode=True):
                     if not line:
@@ -714,8 +747,7 @@ def send_with_fallback(
                         return "".join(buffer)
         else:
             with _post_json(gen_url, payload_generate, timeout=600) as r:
-                if r.status_code >= 400:
-                    r.raise_for_status()
+                _raise_for_status(r)
                 data = _read_nonstream_json_fallback(r)
                 content = data.get("response", "")
                 print(content)
@@ -757,7 +789,7 @@ def send_gemini(
             with requests.post(
                 url, headers=headers, json=payload, stream=True, timeout=600
             ) as r:
-                r.raise_for_status()
+                _raise_for_status(r)
                 LOG.info("Streaming from Gemini started ...")
                 for line in r.iter_lines(decode_unicode=True):
                     if not line:
@@ -778,7 +810,7 @@ def send_gemini(
             return "".join(buffer)
         else:
             with requests.post(url, headers=headers, json=payload, timeout=600) as r:
-                r.raise_for_status()
+                _raise_for_status(r)
                 data = r.json()
                 content = _extract_gemini_text(data)
                 print(content)
@@ -807,7 +839,7 @@ def _send_openai_style(
             with requests.post(
                 url, headers=headers, json=payload, stream=True, timeout=600
             ) as r:
-                r.raise_for_status()
+                _raise_for_status(r)
                 LOG.info("Streaming from %s started ...", provider)
                 for line in r.iter_lines(decode_unicode=True):
                     if not line:
@@ -831,7 +863,7 @@ def _send_openai_style(
             return "".join(buffer)
         else:
             with requests.post(url, headers=headers, json=payload, timeout=600) as r:
-                r.raise_for_status()
+                _raise_for_status(r)
                 data = r.json()
                 content = (
                     data.get("choices", [{}])[0].get("message", {}).get("content", "")
@@ -987,7 +1019,7 @@ def list_openai_models(base_url: str, api_key: str, provider: str = "OpenAI") ->
     headers = {"Authorization": f"Bearer {api_key}"}
     try:
         resp = requests.get(url, headers=headers, timeout=60)
-        resp.raise_for_status()
+        _raise_for_status(resp)
         data = resp.json()
         for item in data.get("data", []):
             model_id = item.get("id")
@@ -1007,7 +1039,7 @@ def list_ollama_models(base_url: str) -> None:
     url = base_url.rstrip("/") + "/api/tags"
     try:
         resp = requests.get(url, timeout=60)
-        resp.raise_for_status()
+        _raise_for_status(resp)
         data = resp.json()
         for item in data.get("models", []):
             name = item.get("name")
@@ -1026,7 +1058,7 @@ def list_gemini_models(base_url: str, api_key: str) -> None:
     try:
         while True:
             resp = requests.get(url, params=params, timeout=60)
-            resp.raise_for_status()
+            _raise_for_status(resp)
             data = resp.json()
             for item in data.get("models", []):
                 model_name = item.get("name")
@@ -1375,7 +1407,7 @@ def process_single(args) -> None:
     for url in args.urls:
         try:
             resp = requests.get(url, timeout=60)
-            resp.raise_for_status()
+            _raise_for_status(resp)
             header_ct = resp.headers.get("Content-Type", "")
             ctype = args.type or infer_content_type(header_ct)
             name = os.path.basename(urlparse(url).path) or url

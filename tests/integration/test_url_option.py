@@ -11,14 +11,16 @@ def test_url_fetch(monkeypatch):
     captured = {}
 
     def fake_send(base_url, payload, images_present, user_content, stream):
-        captured['content'] = user_content
+        captured["content"] = user_content
         return "ok"
 
     monkeypatch.setattr(clair.requests, "get", fake_get)
     monkeypatch.setattr(clair, "send_with_fallback", fake_send)
-    monkeypatch.setattr(sys, "argv", ["clair.py", "-p", "hi", "--url", "http://example.com"])
+    monkeypatch.setattr(
+        sys, "argv", ["clair.py", "-p", "hi", "--url", "http://example.com"]
+    )
     clair.main()
-    assert "webdata" in captured['content']
+    assert "webdata" in captured["content"]
 
 
 def test_url_conflicts_with_file(tmp_path, monkeypatch):
@@ -42,14 +44,14 @@ def test_url_fetch_image_auto(monkeypatch):
     captured = {}
 
     def fake_send(base_url, payload, images_present, user_content, stream):
-        captured['images'] = payload['messages'][0].get('images', [])
+        captured["images"] = payload["messages"][0].get("images", [])
         return "ok"
 
     monkeypatch.setattr(clair.requests, "get", fake_get)
     monkeypatch.setattr(clair, "send_with_fallback", fake_send)
     monkeypatch.setattr(sys, "argv", ["clair.py", "-p", "hi", "--url", "http://img"])
     clair.main()
-    assert len(captured['images']) == 1
+    assert len(captured["images"]) == 1
 
 
 def test_url_fetch_manual_type(monkeypatch):
@@ -61,7 +63,7 @@ def test_url_fetch_manual_type(monkeypatch):
     captured = {}
 
     def fake_send(base_url, payload, images_present, user_content, stream):
-        captured['images'] = payload['messages'][0].get('images', [])
+        captured["images"] = payload["messages"][0].get("images", [])
         return "ok"
 
     monkeypatch.setattr(clair.requests, "get", fake_get)
@@ -72,5 +74,4 @@ def test_url_fetch_manual_type(monkeypatch):
         ["clair.py", "-p", "hi", "--url", "http://example.com", "-t", "image"],
     )
     clair.main()
-    assert len(captured['images']) == 1
-
+    assert len(captured["images"]) == 1
