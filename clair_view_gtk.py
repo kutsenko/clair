@@ -489,6 +489,9 @@ class ClairWindow(Adw.ApplicationWindow):
     def _run(self, job: Job) -> None:
         self.running = job
         job.answer = job.saved_as = ""
+        # Nothing of the new answer is shown yet; without this the first
+        # len(old answer) characters of the new one would be skipped.
+        job.shown = 0
         self._set_state(job, "working")
         if job is self.current:
             self.buffer.set_text("")
