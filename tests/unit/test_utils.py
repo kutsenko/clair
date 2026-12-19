@@ -71,3 +71,62 @@ def test_raise_for_status_ignores_html_pages():
     with pytest.raises(requests.HTTPError) as info:
         _raise_for_status(resp)
     assert str(info.value) == "400 Client Error"
+
+
+def test_sniff_image_format_ignores_the_file_name():
+    from clair import sniff_image_format
+
+    assert sniff_image_format(b"\xff\xd8\xff\xe0rest") == "jpeg"
+    assert sniff_image_format(b"\x89PNG\r\n\x1a\nrest") == "png"
+    assert sniff_image_format(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "webp"
+    assert sniff_image_format(b"\x00\x00\x00\x1cftypavif") == "avif"
+    assert sniff_image_format(b"\x00\x00\x00\x18ftypheic") == "heic"
+    assert sniff_image_format(b"plain text") is None
+
+
+def test_prepare_image_passes_supported_formats_through():
+    import base64
+
+    from clair import prepare_image
+
+    blob = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    # Named .jpg, but a PNG: sent unchanged with the right MIME type.
+    b64, mime = prepare_image(blob, "image/jpeg", "a.jpg")
+    assert base64.b64decode(b64) == blob
+    assert mime == "image/png"
+
+
+def test_prepare_image_converts_avif_named_jpg():
+    import base64
+    import io
+
+    import pytest
+
+    image = pytest.importorskip("PIL.Image")
+    from PIL import features
+
+    if not features.check("avif"):
+        pytest.skip("Pillow without AVIF support")
+    from clair import prepare_image
+
+    out = io.BytesIO()
+    image.new("RGB", (32, 24), "red").save(out, format="AVIF")
+    b64, mime = prepare_image(out.getvalue(), "image/jpeg", "photo.jpg")
+    assert mime == "image/jpeg"
+    assert base64.b64decode(b64).startswith(b"\xff\xd8\xff")
+
+
+def test_prepare_image_keeps_transparency_as_png():
+    import base64
+    import io
+
+    import pytest
+
+    image = pytest.importorskip("PIL.Image")
+    from clair import prepare_image
+
+    out = io.BytesIO()
+    image.new("RGBA", (8, 8), (0, 255, 0, 100)).save(out, format="TIFF")
+    b64, mime = prepare_image(out.getvalue(), None, "a.tif")
+    assert mime == "image/png"
+    assert base64.b64decode(b64).startswith(b"\x89PNG")

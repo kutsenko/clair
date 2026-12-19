@@ -18,9 +18,10 @@ from typing import Callable, List, Optional
 
 import gi
 
+gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import clair_view as core  # noqa: E402
 
@@ -343,8 +344,16 @@ class ClairWindow(Adw.ApplicationWindow):
         # Window title as read by screen readers when switching windows.
         self.set_title(f"{job.name} – {self.t['app_name']}")
         self.title.set_subtitle(self.subtitle())
+        texture = None
         if core.file_kind(job.path) == "image":
-            self.picture.set_filename(job.path)
+            try:
+                texture = Gdk.Texture.new_from_filename(job.path)
+            except GLib.Error:
+                # e.g. an AVIF picture named .jpg without an AVIF loader;
+                # clair converts it, the window just shows the type icon.
+                texture = None
+        if texture is not None:
+            self.picture.set_paintable(texture)
             self.preview_stack.set_visible_child_name("picture")
         else:
             content_type, _ = Gio.content_type_guess(job.path, None)

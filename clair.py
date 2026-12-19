@@ -504,6 +504,97 @@ def to_base64(path: str) -> str:
     return base64.b64encode(blob).decode("ascii")
 
 
+# Formats that Ollama and the cloud APIs read. Everything else (AVIF, HEIC,
+# TIFF, BMP, ...) is converted first, whatever the file name says.
+MODEL_IMAGE_FORMATS = {
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
+
+
+def sniff_image_format(blob: bytes) -> Optional[str]:
+    """Image format from the first bytes, or None if unknown."""
+    if blob.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if blob[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if blob[:4] == b"RIFF" and blob[8:12] == b"WEBP":
+        return "webp"
+    if blob[4:8] == b"ftyp":
+        brand = blob[8:12]
+        if brand in (b"avif", b"avis"):
+            return "avif"
+        if brand in (b"heic", b"heix", b"heim", b"heis", b"hevc", b"mif1", b"msf1"):
+            return "heic"
+    if blob[:4] in (b"II*\x00", b"MM\x00*"):
+        return "tiff"
+    if blob[:2] == b"BM":
+        return "bmp"
+    return None
+
+
+def _convert_image_blob(blob: bytes) -> Optional[Tuple[bytes, str]]:
+    """Re-encode an image as JPEG (or PNG with transparency), or None."""
+    image_mod = _optional_import("PIL") and _optional_import("PIL.Image")
+    if image_mod is None:
+        return None
+    heif = _optional_import("pillow_heif")
+    if heif is not None:
+        try:
+            heif.register_heif_opener()
+        except Exception as e:  # pragma: no cover - depends on the wheel
+            LOG.debug("pillow_heif not usable: %s", e)
+    try:
+        with image_mod.open(io.BytesIO(blob)) as img:
+            img.load()
+            ops = _optional_import("PIL.ImageOps")  # PIL is loaded here
+            if ops is not None:
+                img = ops.exif_transpose(img)
+            out = io.BytesIO()
+            if img.mode in ("RGBA", "LA") or "transparency" in img.info:
+                img.convert("RGBA").save(out, format="PNG")
+                return out.getvalue(), "image/png"
+            img.convert("RGB").save(out, format="JPEG", quality=90)
+            return out.getvalue(), "image/jpeg"
+    except Exception as e:
+        LOG.debug("Pillow could not convert the image: %s", e)
+        return None
+
+
+def prepare_image(blob: bytes, mime: Optional[str], name: str) -> Tuple[str, str]:
+    """Base64 and MIME type of an image in a format the models can read.
+
+    The file name is not trusted: pictures saved from the web are often AVIF
+    or WebP named .jpg, photos from phones HEIC. Ollama rejects such files
+    with "400 Bad Request: Failed to load image".
+    """
+    fmt = sniff_image_format(blob)
+    if fmt in MODEL_IMAGE_FORMATS:
+        return base64.b64encode(blob).decode("ascii"), MODEL_IMAGE_FORMATS[fmt]
+    converted = _convert_image_blob(blob)
+    if converted is not None:
+        data, new_mime = converted
+        LOG.info("Converted %s (%s) to %s", name, (fmt or "unknown").upper(), new_mime)
+        return base64.b64encode(data).decode("ascii"), new_mime
+    hint = (
+        " Install pillow-heif for HEIC photos (pipx inject clair pillow-heif)."
+        if fmt == "heic"
+        else " Install Pillow to convert it."
+    )
+    LOG.warning(
+        "%s is a %s image, which models usually cannot read, and it could not"
+        " be converted.%s",
+        name,
+        (fmt or "unknown").upper(),
+        hint,
+    )
+    return base64.b64encode(blob).decode("ascii"), _ensure_image_mime(mime)
+
+
 def build_user_content(
     prompt: str, text_attachments: List[Tuple[str, str]], video_notes: List[str]
 ) -> str:
@@ -1417,12 +1508,7 @@ def process_single(args) -> None:
                 if not mime.startswith("image/"):
                     mime = None
                 image_labels[len(images_b64)] = f"image '{name}'"
-                images_b64.append(
-                    (
-                        base64.b64encode(resp.content).decode("ascii"),
-                        _ensure_image_mime(mime),
-                    )
-                )
+                images_b64.append(prepare_image(resp.content, mime, name))
                 LOG.info("Fetched image URL: %s (%d bytes)", url, len(resp.content))
                 continue
 
@@ -1492,8 +1578,10 @@ def process_single(args) -> None:
         if is_image(path):
             try:
                 mime, _ = mimetypes.guess_type(path)
-                image_labels[len(images_b64)] = f"image '{os.path.basename(path)}'"
-                images_b64.append((to_base64(path), _ensure_image_mime(mime)))
+                name = os.path.basename(path)
+                image_labels[len(images_b64)] = f"image '{name}'"
+                with open(path, "rb") as fh:
+                    images_b64.append(prepare_image(fh.read(), mime, name))
                 LOG.info("Added image: %s", path)
             except Exception as e:
                 LOG.error("Could not read image (%s): %s", path, e)

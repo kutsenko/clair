@@ -110,6 +110,7 @@ The application intelligently handles different file types:
 
 2. **Images** (JPEG, PNG, WebP, GIF):
    - Detected via extension and MIME type
+   - `prepare_image()` sniffs the real format (`sniff_image_format()`); formats outside `MODEL_IMAGE_FORMATS` (AVIF, HEIC, TIFF, BMP) are converted to JPEG/PNG with Pillow (`pillow-heif` for HEIC), since Ollama answers them with 400
    - Base64-encoded for backend transmission
 
 3. **Videos** (MP4, MOV, WebM), handled by the `add_video()` helper in `process_single()`:

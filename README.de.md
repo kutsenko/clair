@@ -72,6 +72,9 @@ Dateiverarbeitung. Lass es für eine minimale Installation weg. Die Extras sind:
 - `pypdfium2` + `Pillow` – rendern PDFs zu PNG-Vorschauen für visionsfähige
   Backends, wenn `--extract-text` **nicht** angegeben ist.
 - `Pillow` (allein) – rendert DOCX-Schnappschüsse als Bilder, wenn keine Textextraktion erfolgt.
+  Außerdem wandelt es Bilder, die die Modelle nicht lesen können (AVIF, TIFF, BMP,
+  aus dem Web oft unter `.jpg` gespeichert), in JPEG um; `pillow-heif` ergänzt
+  HEIC-Fotos von Handys. Das echte Format wird am Dateiinhalt erkannt, nicht am Namen.
 - `opencv-python` – extrahiert PNG-Frames aus MP4-Videos.
 
 Fehlende Extras legen die CLI nicht lahm. Die betroffene Funktion gibt eine
