@@ -58,6 +58,97 @@ def setup_logging(verbosity: int) -> None:
     LOG.addHandler(handler)
 
 
+# ------------------------- Configuration file ---------------------------
+
+# Every environment variable clair reads. Each can also be set in
+# ~/.config/clair/config.toml; a variable set in the environment wins.
+ENV_VARIABLES = {
+    "OLLAMA_HOST": "Ollama server (default http://localhost:11434)",
+    "LLAMACPP_HOST": "llama.cpp server, llama-server (default http://localhost:8080)",
+    "LLAMACPP_API_KEY": "key of the llama.cpp server, if it was started with one",
+    "OPENAI_API_KEY": "OpenAI",
+    "HUGGINGFACE_API_KEY": "Hugging Face",
+    "XAI_API_KEY": "xAI (Grok)",
+    "GEMINI_API_KEY": "Google Gemini",
+    "ANTHROPIC_API_KEY": "Anthropic Claude",
+}
+
+
+def config_file_path() -> str:
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "clair", "config.toml")
+
+
+def load_config_file(
+    path: Optional[str] = None, environ: Optional[dict] = None
+) -> List[str]:
+    """Put the settings of config.toml into the environment.
+
+    Only names from ENV_VARIABLES are taken, and only where the environment
+    does not already have a value. Returns warnings for the caller to log.
+    """
+    import tomllib
+
+    path = path or config_file_path()
+    environ = os.environ if environ is None else environ
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        return [f"Ignoring {path}: {e}"]
+    warnings = []
+    secrets = False
+    for key, value in data.items():
+        if key not in ENV_VARIABLES:
+            warnings.append(
+                f"{path}: unknown setting '{key}'; known: {', '.join(ENV_VARIABLES)}"
+            )
+            continue
+        if not isinstance(value, str):
+            warnings.append(f"{path}: '{key}' must be a string in quotes")
+            continue
+        value = value.strip()
+        if not value:
+            continue
+        secrets = secrets or key.endswith("_API_KEY")
+        if not environ.get(key):
+            environ[key] = value
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        mode = 0
+    if secrets and mode & 0o077:
+        warnings.append(
+            f"{path} holds API keys and can be read by other users;"
+            f" run: chmod 600 {path}"
+        )
+    return warnings
+
+
+CONFIG_FILE_TEMPLATE = """\
+# Settings for clair, one line per environment variable. A variable that is
+# set in the environment wins over the value here. Empty values are ignored.
+# Keep this file private (chmod 600): it can hold API keys.
+
+{lines}
+"""
+
+
+def render_config_file(environ: Optional[dict] = None) -> str:
+    """config.toml with every known variable, filled from ``environ``."""
+    environ = os.environ if environ is None else environ
+    lines = []
+    for key, description in ENV_VARIABLES.items():
+        value = environ.get(key, "").replace("\\", "").replace('"', "")
+        # API keys are not copied from the environment unasked.
+        if key.endswith("_API_KEY"):
+            value = ""
+        lines.append(f'# {description}\n{key} = "{value}"')
+    return CONFIG_FILE_TEMPLATE.format(lines="\n\n".join(lines))
+
+
 # ---------------------- Optional parsers for PDF/DOCX --------------------
 
 
@@ -443,6 +534,9 @@ VIDEO_EXT = {".mp4", ".mov", ".webm"}  # extend as needed: .mkv ...
 # content part, which servers such as vLLM (e.g. Qwen-VL models) understand.
 # Ollama and Claude only accept images, so they always get extracted frames.
 NATIVE_VIDEO_BACKENDS = {"gemini", "openai", "huggingface", "xai"}
+# Backends that speak the OpenAI Chat Completions API.
+OPENAI_STYLE_BACKENDS = ("openai", "huggingface", "xai", "llamacpp")
+BACKENDS = ("ollama", "llamacpp", "openai", "huggingface", "xai", "gemini", "claude")
 
 # Gemini rejects inline requests above roughly 20 MB; larger videos need the
 # File API, which clair does not use. Base64 adds about a third on top.
@@ -758,6 +852,9 @@ def send_with_fallback(
                 else:
                     _raise_for_status(r)
                     LOG.info("Streaming from /api/chat started ...")
+                    # Event streams and NDJSON are UTF-8; without a charset in the
+                    # Content-Type, requests would decode them as Latin-1.
+                    r.encoding = "utf-8"
                     for line in r.iter_lines(decode_unicode=True):
                         if not line:
                             continue
@@ -807,6 +904,8 @@ def send_with_fallback(
         "prompt": user_content,
         "stream": True if stream else False,  # <<< IMPORTANT
     }
+    if "think" in payload_chat:
+        payload_generate["think"] = payload_chat["think"]
     if images_present:
         imgs = payload_chat["messages"][0].get("images", [])
         if imgs:
@@ -821,6 +920,9 @@ def send_with_fallback(
             with _post_json(gen_url, payload_generate, stream=True) as r:
                 _raise_for_status(r)
                 LOG.info("Streaming from /api/generate started ...")
+                # Event streams and NDJSON are UTF-8; without a charset in the
+                # Content-Type, requests would decode them as Latin-1.
+                r.encoding = "utf-8"
                 for line in r.iter_lines(decode_unicode=True):
                     if not line:
                         continue
@@ -882,6 +984,9 @@ def send_gemini(
             ) as r:
                 _raise_for_status(r)
                 LOG.info("Streaming from Gemini started ...")
+                # Event streams and NDJSON are UTF-8; without a charset in the
+                # Content-Type, requests would decode them as Latin-1.
+                r.encoding = "utf-8"
                 for line in r.iter_lines(decode_unicode=True):
                     if not line:
                         continue
@@ -917,12 +1022,45 @@ def send_gemini(
 # ------------------------------- OpenAI ----------------------------------
 
 
+def _openai_base(base_url: str) -> str:
+    """Server address without a trailing "/v1", which clair adds itself.
+
+    llama.cpp and vLLM print their address as http://host:8080/v1.
+    """
+    base = base_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[: -len("/v1")]
+    return base
+
+
+def _auth_headers(api_key: Optional[str]) -> dict:
+    # A local llama.cpp server may have no key.
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+def _openai_headers(api_key: Optional[str]) -> dict:
+    return {**_auth_headers(api_key), "Content-Type": "application/json"}
+
+
+def _warn_cut_off(provider: str, finish_reason: Optional[str], answer: str) -> None:
+    if finish_reason != "length":
+        return
+    if answer.strip():
+        message = f"{provider} stopped at its token limit; the answer is cut off."
+    else:
+        message = (
+            f"{provider} stopped at its token limit before answering; a thinking"
+            " model may have used it all for thinking. Try --no-thinking."
+        )
+    LOG.warning(message)
+
+
 def _send_openai_style(
-    base_url: str, payload: dict, api_key: str, stream: bool, provider: str
+    base_url: str, payload: dict, api_key: Optional[str], stream: bool, provider: str
 ) -> str:
     """Send payload to an OpenAI-compatible Chat Completions API."""
-    url = base_url.rstrip("/") + "/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    url = _openai_base(base_url) + "/v1/chat/completions"
+    headers = _openai_headers(api_key)
 
     try:
         if stream:
@@ -932,34 +1070,41 @@ def _send_openai_style(
             ) as r:
                 _raise_for_status(r)
                 LOG.info("Streaming from %s started ...", provider)
+                finish_reason = None
+                # Event streams and NDJSON are UTF-8; without a charset in the
+                # Content-Type, requests would decode them as Latin-1.
+                r.encoding = "utf-8"
                 for line in r.iter_lines(decode_unicode=True):
                     if not line:
                         continue
                     if line.startswith("data: "):
                         line = line[len("data: ") :]
                     if line.strip() == "[DONE]":
-                        print()
-                        return "".join(buffer)
+                        break
                     try:
                         ev = json.loads(line)
                     except Exception:
                         print(line)
                         continue
-                    chunk = (
-                        ev.get("choices", [{}])[0].get("delta", {}).get("content", "")
-                    )
+                    choice = (ev.get("choices") or [{}])[0]
+                    finish_reason = choice.get("finish_reason") or finish_reason
+                    # Thinking arrives as "reasoning_content" and is not shown.
+                    chunk = (choice.get("delta") or {}).get("content") or ""
                     if chunk:
                         print(chunk, end="", flush=True)
                         buffer.append(chunk)
-            return "".join(buffer)
+            print()
+            answer = "".join(buffer)
+            _warn_cut_off(provider, finish_reason, answer)
+            return answer
         else:
             with requests.post(url, headers=headers, json=payload, timeout=600) as r:
                 _raise_for_status(r)
                 data = r.json()
-                content = (
-                    data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                )
+                choice = (data.get("choices") or [{}])[0]
+                content = (choice.get("message") or {}).get("content") or ""
                 print(content)
+                _warn_cut_off(provider, choice.get("finish_reason"), content)
                 return content
     except requests.RequestException as e:
         LOG.error("Request to %s failed: %s", provider, e)
@@ -982,6 +1127,31 @@ def send_huggingface(base_url: str, payload: dict, api_key: str, stream: bool) -
 def send_xai(base_url: str, payload: dict, api_key: str, stream: bool) -> str:
     """Send payload to xAI's Grok Chat Completions API."""
     return _send_openai_style(base_url, payload, api_key, stream, "xAI")
+
+
+def send_llamacpp(
+    base_url: str, payload: dict, api_key: Optional[str], stream: bool
+) -> str:
+    """Send payload to a llama.cpp server (llama-server, OpenAI-compatible)."""
+    return _send_openai_style(base_url, payload, api_key, stream, "llama.cpp")
+
+
+def llamacpp_default_model(base_url: str, api_key: Optional[str]) -> str:
+    """The model a llama.cpp server serves, from /v1/models.
+
+    llama-server serves one model and accepts any name for it; asking keeps
+    the name right for servers that route between several models.
+    """
+    url = _openai_base(base_url) + "/v1/models"
+    try:
+        resp = requests.get(url, headers=_auth_headers(api_key), timeout=30)
+        _raise_for_status(resp)
+        for item in resp.json().get("data", []):
+            if item.get("id"):
+                return item["id"]
+    except (requests.RequestException, ValueError) as e:
+        LOG.info("Could not ask %s for its model: %s", url, e)
+    return "default"
 
 
 # ------------------------------- Claude ----------------------------------
@@ -1104,12 +1274,13 @@ def _claude_fail(reason: str, error: Exception) -> None:
     sys.exit(1)
 
 
-def list_openai_models(base_url: str, api_key: str, provider: str = "OpenAI") -> None:
+def list_openai_models(
+    base_url: str, api_key: Optional[str], provider: str = "OpenAI"
+) -> None:
     """Fetch and print available model IDs from an OpenAI-compatible API."""
-    url = base_url.rstrip("/") + "/v1/models"
-    headers = {"Authorization": f"Bearer {api_key}"}
+    url = _openai_base(base_url) + "/v1/models"
     try:
-        resp = requests.get(url, headers=headers, timeout=60)
+        resp = requests.get(url, headers=_auth_headers(api_key), timeout=60)
         _raise_for_status(resp)
         data = resp.json()
         for item in data.get("data", []):
@@ -1233,7 +1404,7 @@ def send_request(
             args.host, payload, model=args.model, api_key=args.api_key, stream=stream
         )
 
-    if args.backend in ("openai", "huggingface", "xai", "claude"):
+    if args.backend in OPENAI_STYLE_BACKENDS or args.backend == "claude":
         content_parts: List[dict] = [{"type": "text", "text": text}]
         for b64, mime in images:
             content_parts.append(
@@ -1253,10 +1424,14 @@ def send_request(
             "messages": [{"role": "user", "content": content_parts}],
             "stream": bool(stream),
         }
+        if getattr(args, "no_thinking", False) and args.backend == "llamacpp":
+            # Qwen3-style chat templates of llama-server read this switch.
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         sender = {
             "openai": send_openai,
             "huggingface": send_huggingface,
             "xai": send_xai,
+            "llamacpp": send_llamacpp,
             "claude": send_claude,
         }[args.backend]
         return sender(args.host, payload, api_key=args.api_key, stream=stream)
@@ -1267,6 +1442,8 @@ def send_request(
         "messages": [{"role": "user", "content": text}],
         "stream": bool(stream),
     }
+    if getattr(args, "no_thinking", False):
+        payload["think"] = False
     if images:
         payload["messages"][0]["images"] = [b64 for b64, _ in images]
         LOG.info("Images in payload: %d (including possible video frames)", len(images))
@@ -1763,6 +1940,74 @@ def process_directory(args) -> None:
         )
 
 
+# Where each backend lives and which variable holds its key.
+BACKEND_LABELS = {
+    "ollama": "Ollama",
+    "llamacpp": "llama.cpp",
+    "openai": "OpenAI",
+    "huggingface": "Hugging Face",
+    "xai": "xAI",
+    "gemini": "Gemini",
+    "claude": "Claude",
+}
+BACKEND_HOSTS = {  # backend: (variable for the address, default address)
+    "ollama": ("OLLAMA_HOST", "http://localhost:11434"),
+    "llamacpp": ("LLAMACPP_HOST", "http://localhost:8080"),
+    "openai": (None, "https://api.openai.com"),
+    "huggingface": (None, "https://router.huggingface.co"),
+    "xai": (None, "https://api.x.ai"),
+    "gemini": (None, "https://generativelanguage.googleapis.com"),
+    "claude": (None, "https://api.anthropic.com"),
+}
+BACKEND_KEYS = {  # backend: (variable for the key, whether it is required)
+    "llamacpp": ("LLAMACPP_API_KEY", False),
+    "openai": ("OPENAI_API_KEY", True),
+    "huggingface": ("HUGGINGFACE_API_KEY", True),
+    "xai": ("XAI_API_KEY", True),
+    "gemini": ("GEMINI_API_KEY", True),
+    "claude": ("ANTHROPIC_API_KEY", True),
+}
+
+
+def backend_host(backend: str, host: Optional[str]) -> str:
+    """--host if given, else the backend's variable, else its default."""
+    if host:
+        return host
+    variable, default = BACKEND_HOSTS[backend]
+    return (os.environ.get(variable) if variable else None) or default
+
+
+def backend_api_key(backend: str, purpose: str) -> Optional[str]:
+    """The backend's API key; exits if a required one is missing."""
+    if backend not in BACKEND_KEYS:
+        return None
+    variable, required = BACKEND_KEYS[backend]
+    api_key = os.environ.get(variable) or None
+    if api_key is None and required:
+        message = (
+            f"{variable} environment variable is required {purpose}"
+            f" (or set it in {config_file_path()})."
+        )
+        LOG.error(message)
+        print(f"[ERROR] {message}", file=sys.stderr)
+        sys.exit(1)
+    return api_key
+
+
+def init_config_file(path: Optional[str] = None) -> int:
+    """Write config.toml with every known variable unless it exists."""
+    path = path or config_file_path()
+    if os.path.exists(path):
+        print(f"Kept {path}")
+        return 0
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(render_config_file())
+    print(f"Wrote {path}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="clair",
@@ -1796,9 +2041,26 @@ def main():
         help="Fetch URL and include response text (repeatable)",
     )
     parser.add_argument(
+        "--no-thinking",
+        action="store_true",
+        help=(
+            "Ask a thinking model to answer without thinking first (Ollama:"
+            ' "think": false; llama.cpp: enable_thinking=false). Much faster;'
+            " a model that cannot think may refuse it."
+        ),
+    )
+    parser.add_argument(
+        "--init-config",
+        action="store_true",
+        help=(
+            "Write ~/.config/clair/config.toml with every environment variable"
+            " clair reads, if it does not exist, and exit"
+        ),
+    )
+    parser.add_argument(
         "--list-models",
         metavar="BACKEND",
-        choices=["ollama", "openai", "huggingface", "xai", "gemini", "claude"],
+        choices=BACKENDS,
         help="List available models for the specified backend and exit",
     )
     parser.add_argument(
@@ -1823,7 +2085,7 @@ def main():
     parser.add_argument(
         "-b",
         "--backend",
-        choices=["ollama", "openai", "huggingface", "xai", "gemini", "claude"],
+        choices=BACKENDS,
         default="ollama",
         help="API backend to use",
     )
@@ -1907,6 +2169,8 @@ def main():
     if args.debug:
         args.verbose = max(args.verbose, 2)
     setup_logging(args.verbose)
+    for warning in load_config_file():
+        LOG.warning(warning)
 
     if args.frame_by_frame_legacy:
         print(
@@ -1915,56 +2179,21 @@ def main():
         )
         args.describe_and_combine = True
 
+    if args.init_config:
+        sys.exit(init_config_file())
+
     if args.list_models:
         backend = args.list_models
+        host = backend_host(backend, args.host)
+        api_key = backend_api_key(backend, "to list models")
         if backend == "ollama":
-            host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
             list_ollama_models(host)
-        elif backend == "openai":
-            api_key = os.environ.get("OPENAI_API_KEY")
-            if not api_key:
-                print(
-                    "[ERROR] OPENAI_API_KEY environment variable is required to list models.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            list_openai_models("https://api.openai.com", api_key, "OpenAI")
-        elif backend == "huggingface":
-            api_key = os.environ.get("HUGGINGFACE_API_KEY")
-            if not api_key:
-                print(
-                    "[ERROR] HUGGINGFACE_API_KEY environment variable is required to list models.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            list_openai_models("https://router.huggingface.co", api_key, "Hugging Face")
-        elif backend == "xai":
-            api_key = os.environ.get("XAI_API_KEY")
-            if not api_key:
-                print(
-                    "[ERROR] XAI_API_KEY environment variable is required to list models.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            list_openai_models("https://api.x.ai", api_key, "xAI")
+        elif backend in OPENAI_STYLE_BACKENDS:
+            list_openai_models(host, api_key, BACKEND_LABELS[backend])
         elif backend == "gemini":
-            api_key = os.environ.get("GEMINI_API_KEY")
-            if not api_key:
-                print(
-                    "[ERROR] GEMINI_API_KEY environment variable is required to list models.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            list_gemini_models("https://generativelanguage.googleapis.com", api_key)
+            list_gemini_models(host, api_key)
         elif backend == "claude":
-            api_key = os.environ.get("ANTHROPIC_API_KEY")
-            if not api_key:
-                print(
-                    "[ERROR] ANTHROPIC_API_KEY environment variable is required to list models.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            list_claude_models("https://api.anthropic.com", api_key)
+            list_claude_models(host, api_key)
         return
 
     if not args.prompt:
@@ -1973,75 +2202,8 @@ def main():
     if args.reprocess and not args.directory:
         parser.error("--reprocess requires -d/--directory")
 
-    if not args.host:
-        if args.backend == "openai":
-            args.host = "https://api.openai.com"
-        elif args.backend == "huggingface":
-            args.host = "https://router.huggingface.co"
-        elif args.backend == "xai":
-            args.host = "https://api.x.ai"
-        elif args.backend == "gemini":
-            args.host = "https://generativelanguage.googleapis.com"
-        elif args.backend == "claude":
-            args.host = "https://api.anthropic.com"
-        else:
-            args.host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-
-    if args.backend == "openai":
-        args.api_key = os.environ.get("OPENAI_API_KEY")
-        if not args.api_key:
-            LOG.error(
-                "OPENAI_API_KEY environment variable is required for backend 'openai'."
-            )
-            print(
-                "[ERROR] OPENAI_API_KEY environment variable is required for backend 'openai'.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif args.backend == "huggingface":
-        args.api_key = os.environ.get("HUGGINGFACE_API_KEY")
-        if not args.api_key:
-            LOG.error(
-                "HUGGINGFACE_API_KEY environment variable is required for backend 'huggingface'."
-            )
-            print(
-                "[ERROR] HUGGINGFACE_API_KEY environment variable is required for backend 'huggingface'.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif args.backend == "xai":
-        args.api_key = os.environ.get("XAI_API_KEY")
-        if not args.api_key:
-            LOG.error("XAI_API_KEY environment variable is required for backend 'xai'.")
-            print(
-                "[ERROR] XAI_API_KEY environment variable is required for backend 'xai'.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif args.backend == "gemini":
-        args.api_key = os.environ.get("GEMINI_API_KEY")
-        if not args.api_key:
-            LOG.error(
-                "GEMINI_API_KEY environment variable is required for backend 'gemini'."
-            )
-            print(
-                "[ERROR] GEMINI_API_KEY environment variable is required for backend 'gemini'.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif args.backend == "claude":
-        args.api_key = os.environ.get("ANTHROPIC_API_KEY")
-        if not args.api_key:
-            LOG.error(
-                "ANTHROPIC_API_KEY environment variable is required for backend 'claude'."
-            )
-            print(
-                "[ERROR] ANTHROPIC_API_KEY environment variable is required for backend 'claude'.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    else:
-        args.api_key = None
+    args.host = backend_host(args.backend, args.host)
+    args.api_key = backend_api_key(args.backend, f"for backend '{args.backend}'")
 
     if args.video_mode == "native":
         if args.describe_and_combine:
@@ -2064,6 +2226,8 @@ def main():
                 file=sys.stderr,
             )
 
+    if not args.model and args.backend == "llamacpp":
+        args.model = llamacpp_default_model(args.host, args.api_key)
     if not args.model:
         args.model = DEFAULT_MODELS.get(args.backend)
         if not args.model:

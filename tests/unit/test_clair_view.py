@@ -417,3 +417,32 @@ def test_install_adds_script_with_shortcut(xdg, monkeypatch):
     assert view.main(["--uninstall"]) == 0
     assert not os.path.exists(script)
     assert open(view.accels_path()).read() == ""
+
+
+def test_llamacpp_is_local_and_thinking_can_be_switched_off(xdg):
+    write_config(
+        'backend = "llamacpp"\nhost = "http://box:8080/v1"\nthinking = false\n'
+    )
+    config = view.load_config()
+    assert config.problems == []
+    assert not config.needs_consent
+    assert config.service == "llama.cpp"
+    command = view.clair_command("/bin/clair", config, "/p/a.jpg", "q")
+    assert command[-1] == "--no-thinking"
+    assert command[command.index("-b") + 1] == "llamacpp"
+
+
+def test_install_writes_clair_config(xdg, monkeypatch, tmp_path):
+    fake = tmp_path / "clair"
+    fake.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = --init-config ] || exit 2\n'
+        'mkdir -p "$XDG_CONFIG_HOME/clair"\n'
+        'echo x > "$XDG_CONFIG_HOME/clair/config.toml"\n'
+        'echo "Wrote $XDG_CONFIG_HOME/clair/config.toml"\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv(view.ENV_CLAIR_BIN, str(fake))
+    monkeypatch.setenv(view.ENV_SELF_BIN, "/opt/bin/clair-view")
+    assert view.main(["--install"]) == 0
+    assert os.path.exists(os.path.join(view.config_home(), "clair", "config.toml"))

@@ -334,7 +334,7 @@ class ClairWindow(Adw.ApplicationWindow):
 
     def subtitle(self) -> str:
         parts = [self.config.service, self.config.model]
-        if self.config.host and self.config.backend == "ollama":
+        if self.config.host and self.config.backend in core.LOCAL_BACKENDS:
             parts.append(GLib.uri_parse(self.config.host, 0).get_host() or "")
         return " · ".join(p for p in parts if p)
 

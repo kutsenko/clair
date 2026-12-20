@@ -147,16 +147,21 @@ Each backend has consistent `send_<backend>()` and `list_<backend>_models()` fun
    - API Key: `HUGGINGFACE_API_KEY` environment variable
    - Inference Providers router: `https://router.huggingface.co` (OpenAI-compatible)
 
-4. **xAI (Grok)**:
+4. **llama.cpp** (`llamacpp`, local):
+   - Endpoint: `LLAMACPP_HOST` (default `http://localhost:8080`, a trailing `/v1` is accepted); key `LLAMACPP_API_KEY` only if the server has one
+   - OpenAI-compatible via `_send_openai_style()`; the model comes from `/v1/models` (`llamacpp_default_model()`)
+   - `--no-thinking` sends `chat_template_kwargs: {enable_thinking: false}` (Ollama: `think: false`); `_warn_cut_off()` reports a token limit hit while thinking
+
+5. **xAI (Grok)**:
    - API Key: `XAI_API_KEY` environment variable
    - OpenAI-compatible API format
 
-5. **Google Gemini**:
+6. **Google Gemini**:
    - API Key: `GEMINI_API_KEY` environment variable
    - Custom payload format handled by `build_gemini_contents()`
    - Supports pagination for model listing
 
-6. **Anthropic Claude**:
+7. **Anthropic Claude**:
    - API Key: `ANTHROPIC_API_KEY` environment variable
    - Endpoint: `https://api.anthropic.com`, native Messages API via the official `anthropic` SDK (loaded through `_optional_import()`)
    - `build_claude_messages()` converts the shared OpenAI-style payload into Anthropic content blocks (images first)
@@ -222,6 +227,7 @@ clair/
 │   │   ├── test_optional_imports.py
 │   │   ├── test_text_extraction_flag.py
 │   │   ├── test_describe_and_combine.py
+│   │   ├── test_llamacpp_and_config.py
 │   │   ├── test_utils.py
 │   │   └── test_video_logging.py
 │   └── integration/                # Integration tests
@@ -292,8 +298,11 @@ The `clair.py` file is organized into these logical sections:
 - `GEMINI_API_KEY` – Google Gemini
 - `ANTHROPIC_API_KEY` – Anthropic Claude
 
-**Ollama Configuration:**
+**Server addresses:**
 - `OLLAMA_HOST` – Ollama endpoint (default: `http://localhost:11434`)
+- `LLAMACPP_HOST`, `LLAMACPP_API_KEY` – llama.cpp server (default: `http://localhost:8080`)
+
+All of these can also be set in `~/.config/clair/config.toml` (`load_config_file()`, called first in `main()`; the environment wins). Every variable clair reads must be listed in `ENV_VARIABLES`; `test_every_variable_clair_reads_is_known` checks that. Backend hosts and keys come from `BACKEND_HOSTS`/`BACKEND_KEYS` via `backend_host()`/`backend_api_key()`.
 
 ## Testing Infrastructure
 

@@ -86,6 +86,7 @@ Select the backend with `-b/--backend`. The default is `ollama`.
 | Backend | API key variable | Default host | Default model |
 |---------|------------------|--------------|---------------|
 | `ollama` | – | `OLLAMA_HOST` or `http://localhost:11434` | `gemma4:e4b` |
+| `llamacpp` | `LLAMACPP_API_KEY` (only if the server has a key) | `LLAMACPP_HOST` or `http://localhost:8080` | the model the server serves |
 | `openai` | `OPENAI_API_KEY` | `https://api.openai.com` | `gpt-6.2-sol` |
 | `huggingface` | `HUGGINGFACE_API_KEY` | `https://router.huggingface.co` | none – pass `-m` |
 | `xai` | `XAI_API_KEY` | `https://api.x.ai` | `grok-4.7` |
@@ -101,7 +102,50 @@ API). For models that support them, it also turns on server-side refusal
 fallbacks: if the model declines a request, the API answers it with a fallback
 model.
 
-Set environment variables like this:
+### llama.cpp
+
+`-b llamacpp` talks to `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp)
+through its OpenAI-compatible API. The address may end in `/v1`, as
+`llama-server` prints it. The model is the one the server serves; `-m` is not
+needed. Pictures need a server started with the model's projector
+(`--mmproj`).
+
+Thinking models such as Qwen3 think before they answer, often for thousands
+of tokens and minutes, and clair shows only the answer. `--no-thinking` asks
+them to answer straight away (also for Ollama): seconds instead of minutes for
+describing a picture, but less careful on hard questions. If the server's
+token limit ends the thinking before the answer, clair says so.
+
+```bash
+clair --list-models llamacpp
+clair -b llamacpp -p "Describe the picture" -f photo.jpg --no-thinking
+```
+
+### Environment variables and the configuration file
+
+clair reads these variables. Each can also be set in
+`~/.config/clair/config.toml`; a variable set in the environment wins.
+`clair --init-config` writes the file with every variable (readable only by
+you, as it can hold keys).
+
+| Variable | For |
+|----------|-----|
+| `OLLAMA_HOST` | Ollama server |
+| `LLAMACPP_HOST`, `LLAMACPP_API_KEY` | llama.cpp server |
+| `OPENAI_API_KEY` | OpenAI |
+| `HUGGINGFACE_API_KEY` | Hugging Face |
+| `XAI_API_KEY` | xAI |
+| `GEMINI_API_KEY` | Gemini |
+| `ANTHROPIC_API_KEY` | Claude |
+
+```toml
+# ~/.config/clair/config.toml
+OLLAMA_HOST = "http://my-ollama-server:11434"
+LLAMACPP_HOST = "http://my-llama-server:8080/v1"
+OPENAI_API_KEY = "sk-..."
+```
+
+Or in the shell:
 
 ```bash
 # Linux / macOS
@@ -155,10 +199,12 @@ clair --list-models claude
 | `-d, --directory` | Process every file in a directory **recursively**, one request per file; files that already have an answer are skipped |
 | `--reprocess` | With `-d`: process files again that already have an answer, into a new numbered file (see below) |
 | `-o, --output [FILE]` | Save the response to a file (see below) |
-| `-b, --backend` | `ollama`, `openai`, `huggingface`, `xai`, `gemini` or `claude` |
+| `-b, --backend` | `ollama`, `llamacpp`, `openai`, `huggingface`, `xai`, `gemini` or `claude` |
 | `-m, --model` | Model name (defaults: see table above) |
 | `--host` | API host (default depends on the backend) |
-| `--list-models BACKEND` | Print the available models and exit (cannot be combined with other options) |
+| `--list-models BACKEND` | Print the available models and exit (with `--host`, of that server) |
+| `--no-thinking` | Ask a thinking model to answer without thinking first (Ollama, llama.cpp) |
+| `--init-config` | Write `~/.config/clair/config.toml` with every variable clair reads, then exit |
 | `--stream` | Stream the response as it is generated |
 | `--extract-text` | Extract PDF/DOCX text locally instead of sending page previews |
 | `--max-chars N` | Maximum characters per text file before truncation (default 200000) |
@@ -227,7 +273,7 @@ sees motion and timing and not only a few still images:
 |---------|--------------|
 | `gemini` | ✅ as `inline_data` (keep requests under ~20 MB; larger videos trigger a warning) |
 | `openai`, `huggingface`, `xai` | sent as an OpenAI-compatible `video_url` part. This works with servers that support it, such as [vLLM](https://docs.vllm.ai/) with Qwen-VL models. The hosted OpenAI, xAI and Hugging Face APIs currently document image input only. |
-| `ollama`, `claude` | ❌ these APIs accept images only, so clair warns and extracts frames instead |
+| `ollama`, `llamacpp`, `claude` | ❌ these APIs accept images only, so clair warns and extracts frames instead |
 
 Example with a Qwen multimodal model served by vLLM:
 
@@ -264,9 +310,11 @@ clair-view --install   # menu entry, "Open With", Ctrl+Alt+C, ~/.config/clair/vi
 nautilus -q            # restart Nautilus
 ```
 
-Programs started from the file manager do not read `~/.bashrc`. Put the Ollama
-host into `~/.config/clair/view.toml` (`host = "http://server:11434"`); API keys
-for cloud backends go into `~/.config/environment.d/clair.conf`. Before files
+Programs started from the file manager do not read `~/.bashrc`. Put the server
+address into `~/.config/clair/view.toml` (`host = "http://server:11434"`), or
+`OLLAMA_HOST` and the API keys into `~/.config/clair/config.toml` (`--install`
+writes both files). `thinking = false` in `view.toml` makes thinking models
+answer much sooner. Before files
 are sent to a cloud backend for the first time, the window asks.
 `clair-view --uninstall` removes the menu entries. Design and decisions:
 [docs/clair-view.md](docs/clair-view.md).

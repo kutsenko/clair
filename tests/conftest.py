@@ -145,3 +145,12 @@ def make_fake_anthropic(
     fake.NotFoundError = NotFoundError
     fake.RateLimitError = RateLimitError
     return fake
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _private_config_home(tmp_path, monkeypatch):
+    """Keep the developer's ~/.config/clair/config.toml out of the tests."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))

@@ -120,19 +120,21 @@ Saving uses the naming rule of directory mode: `photo.jpg.txt`, then
 `~/.config/clair/view.toml` (created by `--install` if missing):
 
 ```toml
-backend = "ollama"
+backend = "ollama"                          # or llamacpp, openai, ...
 host = "http://ollama.example.org:11434"   # passed as --host
 model = "gemma4:e4b"                        # empty: clair's default
 prompt = ""                                 # empty: default question per file type
 clair = ""                                  # empty: the clair next to clair-view, else PATH
 sound = true                                # sound when an answer is ready or failed
 live_answer = false                         # true: show the answer while it is written
+thinking = true                             # false: passes --no-thinking, much faster
 ```
 
 Programs started from Nautilus do not read `~/.bashrc`, so `OLLAMA_HOST` and
-API keys set there are missing. The host belongs in `view.toml`; API keys for
-cloud backends belong in `~/.config/environment.d/clair.conf`
-(`OPENAI_API_KEY=...`, read by the GNOME session at the next login).
+API keys set there are missing. The host belongs in `view.toml`; API keys and
+every other variable clair reads belong in `~/.config/clair/config.toml`,
+which clair itself reads (`--install` runs `clair --init-config` to write it).
+`llamacpp` counts as local, like `ollama`: no consent is asked.
 
 Which cloud backends were allowed is kept in
 `~/.local/state/clair/view-state.json`.
@@ -172,7 +174,7 @@ and its shortcut, and keeps the configuration.
 
 * Read the answer aloud with speech-dispatcher (`spd-say`).
 * Video options in the window (`--describe-and-combine`, `--video-mode native`).
-* API keys in the GNOME keyring (Secret Service) instead of environment.d.
+* API keys in the GNOME keyring (Secret Service) instead of config.toml.
 * More interface languages via gettext.
 
 ## Open risks

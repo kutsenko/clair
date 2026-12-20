@@ -56,6 +56,7 @@ EXTENSION_KINDS = {
 
 BACKEND_NAMES = {
     "ollama": "Ollama",
+    "llamacpp": "llama.cpp",
     "openai": "OpenAI",
     "huggingface": "Hugging Face",
     "xai": "xAI",
@@ -63,7 +64,7 @@ BACKEND_NAMES = {
     "claude": "Anthropic Claude",
 }
 # Backends that run on a server the user controls; no consent needed.
-LOCAL_BACKENDS = {"ollama"}
+LOCAL_BACKENDS = {"ollama", "llamacpp"}
 
 # --------------------------------------------------------------------------
 # Language
@@ -361,7 +362,7 @@ def state_path() -> str:
 
 
 STRING_SETTINGS = ("backend", "host", "model", "prompt", "clair")
-BOOL_SETTINGS = ("sound", "live_answer")
+BOOL_SETTINGS = ("sound", "live_answer", "thinking")
 
 
 @dataclass
@@ -373,6 +374,7 @@ class Config:
     clair: str = ""
     sound: bool = True
     live_answer: bool = False
+    thinking: bool = True
     problems: List[str] = field(default_factory=list)
 
     @property
@@ -471,6 +473,8 @@ def clair_command(clair: str, config: Config, path: str, prompt: str) -> List[st
         command += ["--host", config.host]
     if config.model:
         command += ["-m", config.model]
+    if not config.thinking:
+        command.append("--no-thinking")
     return command
 
 
@@ -603,10 +607,10 @@ class ClairViewMenuProvider(GObject.GObject, Nautilus.MenuProvider):
 CONFIG_TEMPLATE = """\
 # Settings for clair-view (the "Recognise with Clair" window).
 # Programs started from the file manager do not read ~/.bashrc, so put the
-# Ollama host here. API keys for cloud backends go into
-# ~/.config/environment.d/clair.conf (e.g. OPENAI_API_KEY=...), read at login.
+# server address here. API keys and the other variables clair reads go into
+# ~/.config/clair/config.toml (clair --init-config writes it).
 
-# ollama, openai, huggingface, xai, gemini or claude
+# ollama, llamacpp, openai, huggingface, xai, gemini or claude
 backend = "ollama"
 
 # Server address, passed to clair as --host (empty: clair's default)
@@ -623,6 +627,10 @@ clair = ""
 
 # Play a sound when an answer is ready or a request failed
 sound = true
+
+# false: ask thinking models (Qwen3, ...) to answer without thinking first.
+# Much faster for describing pictures; less careful on hard questions.
+thinking = true
 
 # Show the answer while it is written. Off by default: text streaming into
 # the answer field makes the Orca screen reader speak in choppy bits.
@@ -802,6 +810,16 @@ def install(out=None) -> int:
         with open(cfg, "w", encoding="utf-8") as fh:
             fh.write(CONFIG_TEMPLATE.format(host=host))
         print(f"Wrote {cfg}", file=out)
+
+    clair = find_clair(load_config())
+    if clair:
+        result = subprocess.run(
+            [clair, "--init-config"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        print((result.stdout or result.stderr).strip(), file=out)
 
     tool = shutil.which("update-desktop-database")
     if tool:
