@@ -33,6 +33,7 @@ ACCELS = {
     "win.save": ["<Control>s"],
     "win.ask": ["<Control>r"],
     "win.focus-question": ["<Control>l"],
+    "win.thinking": ["<Control>t"],
     "win.zoom-in": ["<Control>plus", "<Control>equal", "<Control>KP_Add"],
     "win.zoom-out": ["<Control>minus", "<Control>KP_Subtract"],
     "win.zoom-reset": ["<Control>0", "<Control>KP_0"],
@@ -243,6 +244,14 @@ class ClairWindow(Adw.ApplicationWindow):
         question.append(ask)
         page.append(question)
 
+        # Starts as thinking in view.toml; applies to the next question, so
+        # a quick answer can be followed by a careful one.
+        self.thinking_check = Gtk.CheckButton(
+            label=t["thinking"], use_underline=True, tooltip_text=t["thinking_tip"]
+        )
+        self.thinking_check.set_action_name("win.thinking")
+        page.append(self.thinking_check)
+
         status = Gtk.Box(spacing=8)
         self.spinner = Gtk.Spinner()
         self.status = Gtk.Label(xalign=0, wrap=True, hexpand=True)
@@ -326,6 +335,12 @@ class ClairWindow(Adw.ApplicationWindow):
             action = Gio.SimpleAction(name=name)
             action.connect("activate", lambda _a, _p, cb=callback: cb())
             self.add_action(action)
+        thinking = Gio.SimpleAction.new_stateful(
+            "thinking", None, GLib.Variant("b", self.config.thinking)
+        )
+        thinking.connect("activate", self._on_thinking)
+        self.add_action(thinking)
+        self.thinking_action = thinking
         preset = Gio.SimpleAction(name="preset", parameter_type=GLib.VariantType("s"))
         preset.connect("activate", self._on_preset)
         self.add_action(preset)
@@ -517,7 +532,9 @@ class ClairWindow(Adw.ApplicationWindow):
         if job is self.current:
             self._show_whole(job, 0)
             self.announce(self.t["working"].format(name=job.name))
-        command = core.clair_command(self.clair, self.config, job.path, job.prompt)
+        command = core.clair_command(
+            self.clair, self.config, job.path, job.prompt, thinking=self.thinking
+        )
         self.runner.start(
             command,
             lambda text: self._on_chunk(job, text),
@@ -616,6 +633,13 @@ class ClairWindow(Adw.ApplicationWindow):
     def _notify(self, message: str, important: bool = False) -> None:
         self.toasts.add_toast(Adw.Toast(title=message))
         self.announce(message, important)
+
+    @property
+    def thinking(self) -> bool:
+        return self.thinking_action.get_state().get_boolean()
+
+    def _on_thinking(self, action, _value) -> None:
+        action.set_state(GLib.Variant("b", not self.thinking))
 
     def _on_preset(self, _action, value: GLib.Variant) -> None:
         self.entry.set_text(value.get_string())

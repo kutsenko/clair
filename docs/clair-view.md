@@ -94,6 +94,7 @@ Saving uses the naming rule of directory mode: `photo.jpg.txt`, then
 | Ctrl+S | Save the answer |
 | Ctrl+R | Ask again with the current question |
 | Ctrl+L | Go to the question |
+| Ctrl+T / Alt+T | Switch "Think first" on or off for the next question |
 | Ctrl++ / Ctrl+- / Ctrl+0 | Larger, smaller, normal answer text |
 | Escape / Ctrl+W | Close the window |
 | Ctrl+Alt+C (in Nautilus) | Recognise the selected files |
@@ -127,7 +128,8 @@ prompt = ""                                 # empty: default question per file t
 clair = ""                                  # empty: the clair next to clair-view, else PATH
 sound = true                                # sound when an answer is ready or failed
 live_answer = false                         # true: show the answer while it is written
-thinking = true                             # false: passes --no-thinking, much faster
+thinking = true                             # false: passes --no-thinking, much faster;
+                                            # "Think first" in the window changes it per question
 ```
 
 Programs started from Nautilus do not read `~/.bashrc`, so `OLLAMA_HOST` and

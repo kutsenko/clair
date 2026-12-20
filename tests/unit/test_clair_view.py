@@ -446,3 +446,20 @@ def test_install_writes_clair_config(xdg, monkeypatch, tmp_path):
     monkeypatch.setenv(view.ENV_SELF_BIN, "/opt/bin/clair-view")
     assert view.main(["--install"]) == 0
     assert os.path.exists(os.path.join(view.config_home(), "clair", "config.toml"))
+
+
+def test_window_switch_overrides_thinking_from_config(xdg):
+    config = view.Config(thinking=False)
+    assert "--no-thinking" in view.clair_command("c", config, "f", "p")
+    assert "--no-thinking" not in view.clair_command(
+        "c", config, "f", "p", thinking=True
+    )
+    on = view.Config(thinking=True)
+    assert "--no-thinking" in view.clair_command("c", on, "f", "p", thinking=False)
+
+
+def test_thinking_switch_is_labelled_in_both_languages():
+    for language in ("en", "de"):
+        t = view.texts(language)
+        assert t["thinking"].count("_") == 1
+        assert "Ctrl+T" in t["thinking_tip"] or "Strg+T" in t["thinking_tip"]

@@ -98,6 +98,11 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "ask": "Ask",
         "ask_tip": "Ask again with this question (Ctrl+R)",
         "presets_tip": "Ready-made questions",
+        "thinking": "_Think first",
+        "thinking_tip": (
+            "Let the model think before it answers: slower, more careful"
+            " (Ctrl+T, then ask again)"
+        ),
         "answer": "Answer",
         "preview": "Preview: {name}",
         "copy": "Copy",
@@ -164,6 +169,11 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "ask": "Fragen",
         "ask_tip": "Mit dieser Frage neu fragen (Strg+R)",
         "presets_tip": "Vorgefertigte Fragen",
+        "thinking": "_Gründlich nachdenken",
+        "thinking_tip": (
+            "Das Modell vor der Antwort nachdenken lassen: langsamer, sorgfältiger"
+            " (Strg+T, dann neu fragen)"
+        ),
         "answer": "Antwort",
         "preview": "Vorschau: {name}",
         "copy": "Kopieren",
@@ -466,14 +476,23 @@ def find_clair(config: Config) -> Optional[str]:
     return None
 
 
-def clair_command(clair: str, config: Config, path: str, prompt: str) -> List[str]:
-    """The command line that asks clair about one file, streaming the answer."""
+def clair_command(
+    clair: str,
+    config: Config,
+    path: str,
+    prompt: str,
+    thinking: Optional[bool] = None,
+) -> List[str]:
+    """The command line that asks clair about one file, streaming the answer.
+
+    thinking overrides config.thinking (the window's switch).
+    """
     command = [clair, "-p", prompt, "-f", path, "-b", config.backend, "--stream"]
     if config.host:
         command += ["--host", config.host]
     if config.model:
         command += ["-m", config.model]
-    if not config.thinking:
+    if not (config.thinking if thinking is None else thinking):
         command.append("--no-thinking")
     return command
 

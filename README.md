@@ -314,7 +314,8 @@ Programs started from the file manager do not read `~/.bashrc`. Put the server
 address into `~/.config/clair/view.toml` (`host = "http://server:11434"`), or
 `OLLAMA_HOST` and the API keys into `~/.config/clair/config.toml` (`--install`
 writes both files). `thinking = false` in `view.toml` makes thinking models
-answer much sooner. Before files
+answer much sooner; the **Think first** switch (Ctrl+T) in the window turns
+thinking back on for the next question, e.g. after a quick first answer. Before files
 are sent to a cloud backend for the first time, the window asks.
 `clair-view --uninstall` removes the menu entries. Design and decisions:
 [docs/clair-view.md](docs/clair-view.md).

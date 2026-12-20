@@ -318,7 +318,9 @@ Aus dem Dateimanager gestartete Programme lesen `~/.bashrc` nicht. Die
 Server-Adresse in `~/.config/clair/view.toml` eintragen
 (`host = "http://server:11434"`), oder `OLLAMA_HOST` und die API-Schlüssel in
 `~/.config/clair/config.toml` (`--install` legt beide Dateien an).
-`thinking = false` in `view.toml` lässt denkende Modelle viel früher antworten.
+`thinking = false` in `view.toml` lässt denkende Modelle viel früher antworten;
+der Schalter **Gründlich nachdenken** (Strg+T) im Fenster schaltet das
+Nachdenken für die nächste Frage wieder ein, etwa nach einer schnellen ersten Antwort.
 Bevor Dateien zum ersten Mal an ein
 Cloud-Backend gehen, fragt das Fenster nach. `clair-view --uninstall` entfernt
 die Menüeinträge. Konzept und Entscheidungen:
