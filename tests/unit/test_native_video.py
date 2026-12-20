@@ -128,3 +128,36 @@ def test_gemini_large_video_warns(monkeypatch, tmp_path, no_frames, caplog):
 )
 def test_video_mime(name, expected):
     assert clair.video_mime(name) == expected
+
+
+def _llamacpp_sent(monkeypatch):
+    sent = []
+    monkeypatch.setattr(
+        clair,
+        "send_llamacpp",
+        lambda host, payload, *a, **kw: sent.append(payload) or "",
+    )
+    return sent
+
+
+def test_llamacpp_sends_video_natively_by_default(monkeypatch, video, no_frames):
+    sent = _llamacpp_sent(monkeypatch)
+    _run(monkeypatch, "-p", "Describe", "-f", str(video), "-b", "llamacpp", "-m", "q")
+    parts = sent[0]["messages"][0]["content"]
+    assert parts[-1] == {
+        "type": "video_url",
+        "video_url": {"url": f"data:video/mp4;base64,{VIDEO_B64}"},
+    }
+    assert no_frames == []
+
+
+def test_llamacpp_frames_on_request(monkeypatch, video, no_frames):
+    sent = _llamacpp_sent(monkeypatch)
+    _run(
+        monkeypatch,
+        *("-p", "Describe", "-f", str(video), "-b", "llamacpp", "-m", "q"),
+        *("--video-mode", "frames"),
+    )
+    parts = sent[0]["messages"][0]["content"]
+    assert [p["type"] for p in parts] == ["text", "image_url"]
+    assert len(no_frames) == 1

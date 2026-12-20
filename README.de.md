@@ -211,7 +211,7 @@ clair --list-models claude
 | `--max-chars N` | Maximale Zeichen pro Textdatei vor dem Kürzen (Standard 200000) |
 | `--video-max-frames N` | Maximale Anzahl Frames pro Video (Standard 8) |
 | `--video-width N` | Frames auf diese Breite skalieren, `0` = aus (Standard 640) |
-| `--video-mode {frames,native}` | `frames` (Standard) extrahiert Einzelbilder; `native` sendet die ganze Videodatei (siehe unten) |
+| `--video-mode {frames,native}` | `frames` (Standard, außer bei `llamacpp`) extrahiert Einzelbilder; `native` (Standard bei `llamacpp`) sendet die ganze Videodatei (siehe unten) |
 | `--describe-and-combine` | Jedes Bild bzw. jeden Videoframe einzeln beschreiben lassen und die Notizen zu einer Schilderung der Handlung verbinden (siehe unten). Alter Name: `--frame-by-frame` |
 | `-v, --verbose` | Mehr Ausgaben (`-v` = INFO, `-vv` = DEBUG) |
 | `--debug` | Wie `-vv` |
@@ -276,7 +276,8 @@ sieht das Modell Bewegung und zeitlichen Ablauf, nicht nur einige Standbilder:
 |---------|---------------|
 | `gemini` | ✅ als `inline_data` (Anfragen unter ca. 20 MB halten; bei größeren Videos kommt eine Warnung) |
 | `openai`, `huggingface`, `xai` | als OpenAI-kompatibler `video_url`-Part. Das funktioniert mit Servern, die das unterstützen, z. B. [vLLM](https://docs.vllm.ai/) mit Qwen-VL-Modellen. Die gehosteten APIs von OpenAI, xAI und Hugging Face dokumentieren derzeit nur Bildeingabe. |
-| `ollama`, `llamacpp`, `claude` | ❌ diese APIs nehmen nur Bilder an; clair warnt und extrahiert stattdessen Frames |
+| `llamacpp` | ✅ als `video_url`-Part, bei diesem Backend **der Standard** (llama-server mit Bildmodell; geprüft mit v1.2.0). `--video-mode frames` sendet stattdessen Einzelbilder |
+| `ollama`, `claude` | ❌ diese APIs nehmen nur Bilder an; clair warnt und extrahiert stattdessen Frames |
 
 Beispiel mit einem Qwen-Multimodalmodell auf einem vLLM-Server:
 

@@ -532,8 +532,11 @@ VIDEO_EXT = {".mp4", ".mov", ".webm"}  # extend as needed: .mkv ...
 # Backends whose APIs can take a whole video file (--video-mode native).
 # Gemini uses inline_data; the OpenAI-compatible backends send a "video_url"
 # content part, which servers such as vLLM (e.g. Qwen-VL models) understand.
+# llama.cpp's llama-server takes "video_url" too (checked with v1.2.0).
 # Ollama and Claude only accept images, so they always get extracted frames.
-NATIVE_VIDEO_BACKENDS = {"gemini", "openai", "huggingface", "xai"}
+NATIVE_VIDEO_BACKENDS = {"gemini", "openai", "huggingface", "xai", "llamacpp"}
+# Backends that get --video-mode native unless another mode is asked for.
+NATIVE_VIDEO_DEFAULT_BACKENDS = {"llamacpp"}
 # Backends that speak the OpenAI Chat Completions API.
 OPENAI_STYLE_BACKENDS = ("openai", "huggingface", "xai", "llamacpp")
 BACKENDS = ("ollama", "llamacpp", "openai", "huggingface", "xai", "gemini", "claude")
@@ -725,6 +728,15 @@ def video_mime(name: str) -> str:
     """Return the video MIME type for a file name (default video/mp4)."""
     mime, _ = mimetypes.guess_type(name)
     return mime if mime and mime.startswith("video/") else "video/mp4"
+
+
+def default_video_mode(args) -> str:
+    """The video mode when --video-mode is not given."""
+    if args.backend in NATIVE_VIDEO_DEFAULT_BACKENDS and not getattr(
+        args, "describe_and_combine", False
+    ):
+        return "native"
+    return "frames"
 
 
 def use_native_video(args) -> bool:
@@ -2119,11 +2131,12 @@ def main():
     parser.add_argument(
         "--video-mode",
         choices=["frames", "native"],
-        default="frames",
+        default=None,
         help=(
             "How videos are sent: 'frames' extracts still images (default);"
             " 'native' sends the whole file to backends that accept video"
-            " (gemini, and OpenAI-compatible servers such as vLLM)"
+            " (gemini, llamacpp, and OpenAI-compatible servers such as vLLM;"
+            " default for llamacpp)"
         ),
     )
     parser.add_argument(
@@ -2205,6 +2218,8 @@ def main():
     args.host = backend_host(args.backend, args.host)
     args.api_key = backend_api_key(args.backend, f"for backend '{args.backend}'")
 
+    if args.video_mode is None:
+        args.video_mode = default_video_mode(args)
     if args.video_mode == "native":
         if args.describe_and_combine:
             LOG.error(

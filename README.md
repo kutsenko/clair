@@ -210,7 +210,7 @@ clair --list-models claude
 | `--max-chars N` | Maximum characters per text file before truncation (default 200000) |
 | `--video-max-frames N` | Maximum frames extracted per video (default 8) |
 | `--video-width N` | Resize video frames to this width, `0` = off (default 640) |
-| `--video-mode {frames,native}` | `frames` (default) extracts still images; `native` sends the whole video file (see below) |
+| `--video-mode {frames,native}` | `frames` (default, except `llamacpp`) extracts still images; `native` (default for `llamacpp`) sends the whole video file (see below) |
 | `--describe-and-combine` | Describe each image or video frame in its own request, then combine the notes into one account of the action (see below). Old name: `--frame-by-frame` |
 | `-v, --verbose` | More logging (`-v` = INFO, `-vv` = DEBUG) |
 | `--debug` | Same as `-vv` |
@@ -273,7 +273,8 @@ sees motion and timing and not only a few still images:
 |---------|--------------|
 | `gemini` | ✅ as `inline_data` (keep requests under ~20 MB; larger videos trigger a warning) |
 | `openai`, `huggingface`, `xai` | sent as an OpenAI-compatible `video_url` part. This works with servers that support it, such as [vLLM](https://docs.vllm.ai/) with Qwen-VL models. The hosted OpenAI, xAI and Hugging Face APIs currently document image input only. |
-| `ollama`, `llamacpp`, `claude` | ❌ these APIs accept images only, so clair warns and extracts frames instead |
+| `llamacpp` | ✅ as a `video_url` part, **the default** for this backend (llama-server with a vision model; checked with v1.2.0). `--video-mode frames` sends still images instead |
+| `ollama`, `claude` | ❌ these APIs accept images only, so clair warns and extracts frames instead |
 
 Example with a Qwen multimodal model served by vLLM:
 
