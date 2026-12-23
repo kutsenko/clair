@@ -463,3 +463,15 @@ def test_thinking_switch_is_labelled_in_both_languages():
         t = view.texts(language)
         assert t["thinking"].count("_") == 1
         assert "Ctrl+T" in t["thinking_tip"] or "Strg+T" in t["thinking_tip"]
+
+
+def test_file_list_and_save_all_texts_in_both_languages():
+    for language in ("en", "de"):
+        t = view.texts(language)
+        assert "Ctrl+Shift+S" in t["save_all_tip"] or "Strg+Umschalt+S" in (
+            t["save_all_tip"]
+        )
+        position = t["file_position"].format(index=2, total=5, name="a.jpg", state="x")
+        assert "2" in position and "5" in position and "a.jpg" in position
+        assert "{count}" in t["saved_all"] and "{missing}" in t["saved_some"]
+        assert t["busy"]

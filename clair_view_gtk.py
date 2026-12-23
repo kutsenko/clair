@@ -31,6 +31,9 @@ ZOOM_DEFAULT = ZOOM_STEPS.index(1.0)
 ACCELS = {
     "win.copy": ["<Control><Shift>c"],
     "win.save": ["<Control>s"],
+    "win.save-all": ["<Control><Shift>s"],
+    "win.next-file": ["<Control>Page_Down", "<Alt>Page_Down"],
+    "win.previous-file": ["<Control>Page_Up", "<Alt>Page_Up"],
     "win.ask": ["<Control>r"],
     "win.focus-question": ["<Control>l"],
     "win.thinking": ["<Control>t"],
@@ -190,6 +193,15 @@ class ClairWindow(Adw.ApplicationWindow):
         )
         header.pack_end(self.save_button)
         header.pack_end(self.copy_button)
+        if len(self.jobs) > 1:
+            header.pack_end(
+                self._header_button(
+                    "document-save-as-symbolic",
+                    t["save_all"],
+                    t["save_all_tip"],
+                    "win.save-all",
+                )
+            )
 
         self.banner = Adw.Banner(button_label=t["try_again"])
         self.banner.connect("button-clicked", lambda *_: self.ask())
@@ -288,16 +300,26 @@ class ClairWindow(Adw.ApplicationWindow):
 
         body: Gtk.Widget = page
         if len(self.jobs) > 1:
-            self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+            # BROWSE: one file is always shown. The shown file follows the
+            # keyboard focus, so moving through the list with the arrow keys
+            # (as Orca users do) switches files without a further key; Enter
+            # goes on to the answer.
+            self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
             self.list.add_css_class("navigation-sidebar")
             self.list.update_property([Gtk.AccessibleProperty.LABEL], [t["files"]])
             self.rows = {}
             for job in self.jobs:
-                row = Adw.ActionRow(title=job.name, subtitle=t["waiting"])
+                row = Adw.ActionRow(
+                    title=job.name, subtitle=t["waiting"], activatable=True
+                )
                 row.set_title_lines(1)
+                focus = Gtk.EventControllerFocus()
+                focus.connect("enter", lambda _c, r=row: self.list.select_row(r))
+                row.add_controller(focus)
                 self.rows[id(job)] = row
                 self.list.append(row)
             self.list.connect("row-selected", self._on_row_selected)
+            self.list.connect("row-activated", self._on_row_activated)
             sidebar = Gtk.ScrolledWindow(child=self.list, width_request=220)
             split = Adw.OverlaySplitView(
                 sidebar=sidebar, content=page, show_sidebar=True
@@ -324,6 +346,9 @@ class ClairWindow(Adw.ApplicationWindow):
         simple = {
             "copy": self.copy_answer,
             "save": self.save_answer,
+            "save-all": self.save_all_answers,
+            "next-file": lambda: self.step_file(1),
+            "previous-file": lambda: self.step_file(-1),
             "ask": self.ask,
             "focus-question": self.entry.grab_focus,
             "zoom-in": lambda: self.set_zoom(self.zoom + 1),
@@ -418,7 +443,7 @@ class ClairWindow(Adw.ApplicationWindow):
         job.state, job.error = state, error
         if id(job) in self.rows:
             row = self.rows[id(job)]
-            row.set_subtitle(self.t[state] if state != "working" else "…")
+            row.set_subtitle(self.state_text(job))
         if job is self.current:
             self._update_status()
 
@@ -626,6 +651,47 @@ class ClairWindow(Adw.ApplicationWindow):
         job.saved_as = path
         self._notify(self.t["saved"].format(name=os.path.basename(path)))
 
+    def save_all_answers(self) -> None:
+        saved = missing = 0
+        for job in self.jobs:
+            if not job.answer.strip() or job.state != "done":
+                missing += 1
+                continue
+            if not job.saved_as:
+                try:
+                    job.saved_as = core.save_answer(
+                        job.path, core.plain_text(job.answer) + "\n"
+                    )
+                except OSError as e:
+                    self._notify(self.t["save_failed"].format(error=e), important=True)
+                    return
+            saved += 1
+        if not saved:
+            self._notify(self.t["nothing_to_save"])
+        elif missing:
+            self._notify(self.t["saved_some"].format(count=saved, missing=missing))
+        else:
+            self._notify(self.t["saved_all"].format(count=saved))
+
+    def state_text(self, job: Job) -> str:
+        return self.t["busy"] if job.state == "working" else self.t[job.state]
+
+    def step_file(self, step: int) -> None:
+        """Show the next or previous file and say which one it is."""
+        if len(self.jobs) < 2:
+            return
+        index = (self.jobs.index(self.current) + step) % len(self.jobs)
+        job = self.jobs[index]
+        self.show_job(job)
+        self.announce(
+            self.t["file_position"].format(
+                index=index + 1,
+                total=len(self.jobs),
+                name=job.name,
+                state=self.state_text(job),
+            )
+        )
+
     def set_zoom(self, step: int) -> None:
         self.zoom = max(0, min(len(ZOOM_STEPS) - 1, step))
         self.size_tag.set_property("scale", ZOOM_STEPS[self.zoom])
@@ -651,6 +717,10 @@ class ClairWindow(Adw.ApplicationWindow):
         job = self.jobs[row.get_index()]
         if job is not self.current:
             self.show_job(job)
+
+    def _on_row_activated(self, _list, row) -> None:
+        self._on_row_selected(_list, row)
+        self.answer.grab_focus()
 
     def _on_close_request(self, *_args) -> bool:
         self.runner.cancel()

@@ -92,12 +92,19 @@ Saving uses the naming rule of directory mode: `photo.jpg.txt`, then
 |---|---|
 | Ctrl+Shift+C | Copy the whole answer (Ctrl+C keeps copying a selection) |
 | Ctrl+S | Save the answer |
+| Ctrl+Shift+S | Save the answers for all files (several files) |
+| Ctrl+Page Down / Ctrl+Page Up (also Alt+) | Next / previous file, announced as "File 2 of 5: name, state" |
 | Ctrl+R | Ask again with the current question |
 | Ctrl+L | Go to the question |
 | Ctrl+T / Alt+T | Switch "Think first" on or off for the next question |
 | Ctrl++ / Ctrl+- / Ctrl+0 | Larger, smaller, normal answer text |
 | Escape / Ctrl+W | Close the window |
 | Ctrl+Alt+C (in Nautilus) | Recognise the selected files |
+
+In the file list the shown file follows the keyboard focus: the arrow keys
+switch files directly, as Orca reads each row (name and state). Enter moves on
+to the answer. "Save all" skips files that are not finished yet and does not
+write an answer twice.
 
 ### Accessibility
 

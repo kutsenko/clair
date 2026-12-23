@@ -300,8 +300,10 @@ under *Open With*. A sound and an announcement tell when the answer is ready
 piece when it is complete, so Orca reads it smoothly (`live_answer = true`
 shows it while it is written). It can be copied (Ctrl+Shift+C), saved next to the
 file (Ctrl+S, same names as `-d`) or asked again with another question
-(Ctrl+R). The window works with the keyboard and the Orca screen reader, and
-follows the system language (German or English).
+(Ctrl+R). With several files, the arrow keys in the file list switch files
+directly, Ctrl+Page Down / Ctrl+Page Up step through them from anywhere, and
+Ctrl+Shift+S saves all answers at once. The window works with the keyboard and
+the Orca screen reader, and follows the system language (German or English).
 
 ```bash
 sudo apt install python3-gi gir1.2-adw-1 python3-nautilus

@@ -303,7 +303,10 @@ die Antwort fertig ist (`sound = false` in `view.toml` schaltet den Ton ab). Die
 Antwort erscheint in einem Stück, sobald sie vollständig ist, damit Orca sie
 flüssig vorliest (`live_answer = true` zeigt sie schon während des Schreibens).
 Sie lässt sich kopieren (Strg+Umschalt+C), neben der Datei speichern (Strg+S, gleiche Namen
-wie bei `-d`) oder mit anderer Frage neu stellen (Strg+R). Das Fenster ist mit
+wie bei `-d`) oder mit anderer Frage neu stellen (Strg+R). Bei mehreren Dateien
+wechseln die Pfeiltasten in der Dateiliste direkt die Datei, Strg+Bild ab /
+Strg+Bild auf blättert von überall aus durch die Dateien, und Strg+Umschalt+S
+speichert alle Antworten auf einmal. Das Fenster ist mit
 Tastatur und dem Screenreader Orca bedienbar und folgt der Systemsprache
 (Deutsch oder Englisch).
 
