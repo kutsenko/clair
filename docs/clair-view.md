@@ -71,12 +71,16 @@ Nautilus (right-click)
 
 | Area | Content |
 |---|---|
-| Header bar | File name; backend and model as subtitle (e.g. "Ollama · gemma4:e4b"); Copy and Save buttons |
+| Header bar | File name; backend and model as subtitle (e.g. "Ollama · gemma4:e4b") |
 | Sidebar | Only with several files: list with name and state (waiting, working, done, failed) |
 | Preview | Picture for images; a type icon for other files. Accessible label "Preview: NAME" |
-| Question | Entry with the current question, a menu with ready-made questions, an *Ask* button |
-| Answer | Read-only text with a keyboard caret, wrapping, selectable |
+| Question | Entry with the current question, a menu with ready-made questions; below it *Think first* and the *Ask* button |
+| Answer | Read-only text with a keyboard caret, wrapping, selectable; below it *Copy*, *Save* and, with several files, *Save all* |
 | Status | Spinner and text while clair works; banner with the error message and *Try again* |
+
+The controls are laid out in the order they are used, and Tab follows the
+same order: files, question, ready-made questions, *Think first*, *Ask*,
+answer, *Copy*, *Save*, *Save all*.
 
 Models often answer in Markdown. Shown raw, a screen reader would read every
 `*` and `#`, so each finished line is turned into plain text: headings and

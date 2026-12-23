@@ -185,24 +185,6 @@ class ClairWindow(Adw.ApplicationWindow):
         self.title = Adw.WindowTitle()
         header = Adw.HeaderBar(title_widget=self.title)
 
-        self.save_button = self._header_button(
-            "document-save-symbolic", t["save"], t["save_tip"], "win.save"
-        )
-        self.copy_button = self._header_button(
-            "edit-copy-symbolic", t["copy"], t["copy_tip"], "win.copy"
-        )
-        header.pack_end(self.save_button)
-        header.pack_end(self.copy_button)
-        if len(self.jobs) > 1:
-            header.pack_end(
-                self._header_button(
-                    "document-save-as-symbolic",
-                    t["save_all"],
-                    t["save_all_tip"],
-                    "win.save-all",
-                )
-            )
-
         self.banner = Adw.Banner(button_label=t["try_again"])
         self.banner.connect("button-clicked", lambda *_: self.ask())
 
@@ -250,19 +232,26 @@ class ClairWindow(Adw.ApplicationWindow):
         presets.update_property([Gtk.AccessibleProperty.LABEL], [t["presets_tip"]])
         question.append(presets)
 
-        ask = Gtk.Button(label=t["ask"], tooltip_text=t["ask_tip"])
-        ask.set_action_name("win.ask")
-        ask.add_css_class("suggested-action")
-        question.append(ask)
         page.append(question)
 
+        # The controls follow the order of use, on screen and for Tab (and
+        # so for Orca): question, how to ask, ask; answer, what to do with it.
+        asking = Gtk.Box(spacing=6)
         # Starts as thinking in view.toml; applies to the next question, so
         # a quick answer can be followed by a careful one.
         self.thinking_check = Gtk.CheckButton(
-            label=t["thinking"], use_underline=True, tooltip_text=t["thinking_tip"]
+            label=t["thinking"],
+            use_underline=True,
+            tooltip_text=t["thinking_tip"],
+            hexpand=True,
         )
         self.thinking_check.set_action_name("win.thinking")
-        page.append(self.thinking_check)
+        asking.append(self.thinking_check)
+        ask = Gtk.Button(label=t["ask"], tooltip_text=t["ask_tip"])
+        ask.set_action_name("win.ask")
+        ask.add_css_class("suggested-action")
+        asking.append(ask)
+        page.append(asking)
 
         status = Gtk.Box(spacing=8)
         self.spinner = Gtk.Spinner()
@@ -298,6 +287,26 @@ class ClairWindow(Adw.ApplicationWindow):
         frame = Gtk.Frame(child=scroller)
         page.append(frame)
 
+        actions = Gtk.Box(spacing=6, halign=Gtk.Align.END)
+        self.copy_button = self._action_button(
+            "edit-copy-symbolic", t["copy"], t["copy_tip"], "win.copy"
+        )
+        self.save_button = self._action_button(
+            "document-save-symbolic", t["save"], t["save_tip"], "win.save"
+        )
+        actions.append(self.copy_button)
+        actions.append(self.save_button)
+        if len(self.jobs) > 1:
+            actions.append(
+                self._action_button(
+                    "document-save-as-symbolic",
+                    t["save_all"],
+                    t["save_all_tip"],
+                    "win.save-all",
+                )
+            )
+        page.append(actions)
+
         body: Gtk.Widget = page
         if len(self.jobs) > 1:
             # BROWSE: one file is always shown. The shown file follows the
@@ -321,9 +330,13 @@ class ClairWindow(Adw.ApplicationWindow):
             self.list.connect("row-selected", self._on_row_selected)
             self.list.connect("row-activated", self._on_row_activated)
             sidebar = Gtk.ScrolledWindow(child=self.list, width_request=220)
-            split = Adw.OverlaySplitView(
-                sidebar=sidebar, content=page, show_sidebar=True
-            )
+            # A plain box keeps the list first for Tab and Orca (the split
+            # view put it after the answer buttons).
+            split = Gtk.Box()
+            split.append(sidebar)
+            split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+            page.set_hexpand(True)
+            split.append(page)
             body = split
         else:
             self.list = None
@@ -335,7 +348,7 @@ class ClairWindow(Adw.ApplicationWindow):
         view.add_top_bar(self.banner)
         self.set_content(view)
 
-    def _header_button(self, icon: str, label: str, tip: str, action: str):
+    def _action_button(self, icon: str, label: str, tip: str, action: str):
         button = Gtk.Button(
             child=Adw.ButtonContent(icon_name=icon, label=label), tooltip_text=tip
         )
